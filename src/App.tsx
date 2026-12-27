@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Plotly from 'plotly.js-dist-min';
+import Plotly from 'plotly.js-basic-dist-min';
 import { formatThetaPi } from './format';
 import { PhoneApp } from './phone/PhoneApp';
 import { TouchPlot, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';

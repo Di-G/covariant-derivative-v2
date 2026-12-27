@@ -9,6 +9,14 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['lucide-react'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // The graph library in its own file, so updating the app doesn't mean downloading it again
+        manualChunks: { plotly: ['plotly.js-basic-dist-min'] },
+      },
+    },
+  },
   define: {
     global: 'globalThis',
   },
