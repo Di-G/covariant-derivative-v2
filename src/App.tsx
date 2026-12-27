@@ -37,11 +37,28 @@ function formatThetaPi(thetaRad: number): string {
   return `${coeff}/${d}`;
 }
 
-// Plotly adds these event methods to the div once the plot is created
-type PlotDiv = HTMLDivElement & {
-  on(event: string, handler: (event: unknown) => void): void;
-  removeAllListeners?(event: string): void;
+// Plotly's internal axis state, used to convert between data and pixels
+type PlotAxis = {
+  range: [number, number];
+  _offset: number;
+  _length: number;
+  l2p(value: number): number;
 };
+
+// `name` is a valid annotation attribute that the type definitions leave out
+type PlotAnnotation = Partial<Plotly.Annotations> & { name?: string };
+
+// Plotly adds these members to the div once the plot is created
+type PlotDiv = HTMLDivElement & {
+  on(event: string, handler: (event: never) => void): void;
+  removeAllListeners?(event: string): void;
+  data?: Plotly.Data[];
+  _fullLayout?: { xaxis?: PlotAxis; yaxis?: PlotAxis };
+};
+
+function setArrowColor(plotDiv: PlotDiv, annotationIndex: number, color: string) {
+  Plotly.relayout(plotDiv, { [`annotations[${annotationIndex}].arrowcolor`]: color });
+}
 
 // (drag-to-copy removed)
 
@@ -56,6 +73,9 @@ export default function App() {
   const [panEnabled, setPanEnabled] = useState<boolean>(false);
   const [showLabelsBox, setShowLabelsBox] = useState<boolean>(false);
   const [keepHistory, setKeepHistory] = useState<boolean>(false);
+  // The plot's click handler reads this, so toggling applies to the very next click
+  const keepHistoryRef = useRef<boolean>(keepHistory);
+  useEffect(() => { keepHistoryRef.current = keepHistory; }, [keepHistory]);
   const [preservedCopies, setPreservedCopies] = useState<{
     base: { x: number; y: number };
     purpleEnd: { x: number; y: number };
@@ -264,11 +284,12 @@ export default function App() {
   const prevMaxRadiusRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!plotRef.current) return;
+    const plotDiv = plotRef.current;
+    if (!plotDiv) return;
 
     // Preserve current ranges if plot already initialized
     const getExistingRanges = () => {
-      const gd: any = plotRef.current;
+      const gd = plotRef.current;
       const xr = gd?._fullLayout?.xaxis?.range as [number, number] | undefined;
       const yr = gd?._fullLayout?.yaxis?.range as [number, number] | undefined;
       return xr && yr ? { x: xr, y: yr } : null;
@@ -343,7 +364,7 @@ export default function App() {
 
     // (drag-to-copy removed)
 
-    const gridLines: any[] = [];
+    const gridLines: Plotly.Data[] = [];
     for (const r of rVals) {
       const thetaLine = linspace(thetaMin, thetaMax, 100);
       const xLine: number[] = [];
@@ -455,10 +476,10 @@ export default function App() {
         const Vtheta = Math.cos(thetaRad);
         return [r, formatThetaPi(thetaRad), Vr, Vtheta, Vtheta * r];
       }),
-    } as any;
+    } as Plotly.Data;
 
     // Arrow annotations for each vector
-    const annotations: any[] = [];
+    const annotations: PlotAnnotation[] = [];
     for (let i = 0; i < X.length; i++) {
       const isSelected = selectedIndex !== null && i === selectedIndex;
       annotations.push({
@@ -524,7 +545,7 @@ export default function App() {
     }
 
     // Build data array and add selected overlays
-    const data: any[] = [...gridLines, vectorTrace];
+    const data: Plotly.Data[] = [...gridLines, vectorTrace];
 
     // Selected point decomposition + parallelogram + labels
     if (selectedIndex !== null) {
@@ -710,7 +731,6 @@ export default function App() {
           name: '__component_red__',
           showlegend: false,
           hoverinfo: 'skip',
-          hovercursor: 'pointer',
         },
         {
           type: 'scatter',
@@ -721,7 +741,6 @@ export default function App() {
           name: '__component_blue__',
           showlegend: false,
           hoverinfo: 'skip',
-          hovercursor: 'pointer',
         }
       );
     }
@@ -743,7 +762,6 @@ export default function App() {
           arrowcolor: 'red',
           opacity: 0.9,
           captureevents: false,
-          layer: 'above',
         });
         // Blue arrow
         annotations.push({
@@ -759,7 +777,6 @@ export default function App() {
           arrowcolor: 'blue',
           opacity: 0.9,
           captureevents: false,
-          layer: 'above',
         });
         // Parallelogram lines (cross-colored) for red/blue
         data.push(
@@ -782,48 +799,6 @@ export default function App() {
             hoverinfo: 'skip',
           }
         );
-
-        // Labels for preserved selections (persist magnitudes) (disabled in favor of labels box)
-        if (false) {
-          const thetaPrev = Math.atan2(p.base.y, p.base.x);
-          const erx = Math.cos(thetaPrev), ery = Math.sin(thetaPrev);
-          const etx = -Math.sin(thetaPrev), ety = Math.cos(thetaPrev);
-          const dxRed = (p.redEnd.x - p.base.x) / scale;
-          const dyRed = (p.redEnd.y - p.base.y) / scale;
-          const VrPrev = dxRed * erx + dyRed * ery;
-          const dxBlue = (p.blueEnd.x - p.base.x) / scale;
-          const dyBlue = (p.blueEnd.y - p.base.y) / scale;
-          const VtPhysPrev = dxBlue * etx + dyBlue * ety;
-          const dxRes = (p.purpleEnd.x - p.base.x) / scale;
-          const dyRes = (p.purpleEnd.y - p.base.y) / scale;
-          const resMagPrev = Math.sqrt(dxRes * dxRes + dyRes * dyRes);
-          const labelOffset = 0.15;
-          // Red label near red endpoint
-          annotations.push({
-            x: p.redEnd.x + labelOffset,
-            y: p.redEnd.y,
-            xref: 'x', yref: 'y', showarrow: false,
-            text: `V<sup>r</sup> = ${VrPrev.toFixed(2)}`,
-            font: { size: 12, color: 'red' },
-          });
-          // Blue label near blue endpoint (component value, not physical)
-          const VthetaPrev = VtPhysPrev / Math.max(1e-12, Math.hypot(p.base.x, p.base.y));
-          annotations.push({
-            x: p.blueEnd.x,
-            y: p.blueEnd.y + labelOffset,
-            xref: 'x', yref: 'y', showarrow: false,
-            text: `V<sup>θ</sup> = ${VthetaPrev.toFixed(2)}`,
-            font: { size: 12, color: 'blue' },
-          });
-          // Resultant label near its endpoint
-          annotations.push({
-            x: p.purpleEnd.x + labelOffset,
-            y: p.purpleEnd.y + labelOffset,
-            xref: 'x', yref: 'y', showarrow: false,
-            text: `|V| = ${resMagPrev.toFixed(2)}`,
-            font: { size: 12, color: 'black' },
-          });
-        }
       }
     }
 
@@ -849,7 +824,6 @@ export default function App() {
           opacity: 0.95,
           standoff: 0,
           arrowside: 'end',
-          layer: 'above',
           hovertext: '',
         });
         
@@ -869,7 +843,6 @@ export default function App() {
           opacity: 0.95,
           standoff: 0,
           arrowside: 'end',
-          layer: 'above',
           hovertext: '',
         });
         
@@ -888,7 +861,6 @@ export default function App() {
           opacity: 0.95,
           standoff: 0,
           arrowside: 'end',
-          layer: 'above',
           hovertext: '',
         });
         }
@@ -1018,11 +990,11 @@ export default function App() {
     gridRef.current = { X, Y, U, V, R, ThetaRad: Theta, maxRadius, thetaValsRad: thetaVals, rVals };
 
     if (!initializedRef.current) {
-      Plotly.newPlot(plotRef.current, data, layout, { responsive: true, scrollZoom: false, doubleClick: false, displayModeBar: false });
+      Plotly.newPlot(plotDiv, data, layout, { responsive: true, scrollZoom: false, doubleClick: false, displayModeBar: false });
       initializedRef.current = true;
     } else {
       // Update without resetting view
-      Plotly.react(plotRef.current, data, layout as any, { responsive: true, scrollZoom: false, doubleClick: false, displayModeBar: false } as any);
+      Plotly.react(plotDiv, data, layout, { responsive: true, scrollZoom: false, doubleClick: false, displayModeBar: false });
     }
 
     // Remember maxRadius used this render
@@ -1031,7 +1003,7 @@ export default function App() {
     // (drag-to-copy removed hover handlers)
 
     // Click still updates selection when not dragging
-    const onClick = (event: any) => {
+    const onClick = (event: Plotly.PlotMouseEvent) => {
       const vectorTraceIndex = gridLines.length;
       if (!event || !event.points || event.points.length === 0) return;
       const p = event.points[0];
@@ -1044,7 +1016,7 @@ export default function App() {
           return;
         }
         
-        if (keepHistory) {
+        if (keepHistoryRef.current) {
         // Before switching selection, preserve current red/blue if any
         if (selectedIndex !== null) {
           const grid = gridRef.current; if (grid) {
@@ -1070,7 +1042,7 @@ export default function App() {
       }
 
       // Check if clicked on yellow dot (base point) - completely disable it
-      const yellowDotIdx = data.findIndex((t: any) => t.name === '__yellow_base_dot__');
+      const yellowDotIdx = data.findIndex((t) => t.name === '__yellow_base_dot__');
       if (p.curveNumber === yellowDotIdx) {
         // Enable special drag mode where dropping at any dot will select that dot
         if (selectedIndex !== null) {
@@ -1116,7 +1088,7 @@ export default function App() {
           // Temporarily disable pan during drag
           if (panEnabled && plotRef.current) {
             panWasEnabledDuringDragRef.current = true;
-            Plotly.relayout(plotRef.current as any, { dragmode: false });
+            Plotly.relayout(plotRef.current, { dragmode: false });
           } else {
             panWasEnabledDuringDragRef.current = false;
           }
@@ -1125,8 +1097,8 @@ export default function App() {
       }
 
       // Hitboxes for component endpoints
-      const redHitIdx = data.findIndex((t: any) => t.name === '__component_red__');
-      const blueHitIdx = data.findIndex((t: any) => t.name === '__component_blue__');
+      const redHitIdx = data.findIndex((t) => t.name === '__component_red__');
+      const blueHitIdx = data.findIndex((t) => t.name === '__component_blue__');
       if (p.curveNumber === redHitIdx && selectedIndex !== null) {
         const r0 = R[selectedIndex];
         const theta0Rad = Theta[selectedIndex];
@@ -1158,16 +1130,16 @@ export default function App() {
         return;
       }
     };
-    plotRef.current.on('plotly_click', onClick as any);
+    plotDiv.on('plotly_click', onClick);
 
     // Annotation click to initiate drag on components
-    const onClickAnnotation = (ev: any) => {
+    const onClickAnnotation = (ev: { annotation?: PlotAnnotation }) => {
       if (selectedIndex === null) return;
       const ann = ev?.annotation;
       if (!ann) return;
       // Only start drag for our component arrows: captureevents=true and arrowcolor red/blue
-      const arrowColor = (ann as any).arrowcolor as string | undefined;
-      const capture = (ann as any).captureevents === true;
+      const arrowColor = ann.arrowcolor as string | undefined;
+      const capture = ann.captureevents === true;
       if (!capture) return;
       if (arrowColor !== 'red' && arrowColor !== 'blue') return;
       const comp = arrowColor as 'red' | 'blue';
@@ -1195,32 +1167,31 @@ export default function App() {
       const purpleEndY = by + dragRef.current.blackVec.dy * scale;
       updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
     };
-    plotRef.current.on('plotly_clickannotation', onClickAnnotation as any);
+    plotDiv.on('plotly_clickannotation', onClickAnnotation);
     // Some Plotly builds use a slightly different event name; attach both
-    plotRef.current.on('plotly_annotationclick', onClickAnnotation as any);
+    plotDiv.on('plotly_annotationclick', onClickAnnotation);
 
     // Fallback DOM-based hover and click detection for component arrows
-    const gdEl: any = plotRef.current;
     const onGdMouseMove = (ev: MouseEvent) => {
       // Fallback: geometric proximity to component endpoints
       const endpoints = getSelectedComponentEndpoints?.();
-      if (!endpoints) { (gdEl as HTMLElement).style.cursor = ''; return; }
+      if (!endpoints) { plotDiv.style.cursor = ''; return; }
       const redPx = getPixelFromXY?.(endpoints.red.x, endpoints.red.y);
       const bluePx = getPixelFromXY?.(endpoints.blue.x, endpoints.blue.y);
-      if (!redPx || !bluePx) { (gdEl as HTMLElement).style.cursor = ''; return; }
-      const rect = (gdEl as HTMLElement).getBoundingClientRect();
+      if (!redPx || !bluePx) { plotDiv.style.cursor = ''; return; }
+      const rect = plotDiv.getBoundingClientRect();
       const mx = ev.clientX - rect.left;
       const my = ev.clientY - rect.top;
       const d = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
       // Calculate black endpoint exactly like in the vector rendering: base + (U, V) * scale
       const grid = gridRef.current;
-      if (!grid) { (gdEl as HTMLElement).style.cursor = ''; return; }
+      if (!grid) { plotDiv.style.cursor = ''; return; }
       const blackX = X[selectedIndex!] + U[selectedIndex!] * scale;
       const blackY = Y[selectedIndex!] + V[selectedIndex!] * scale;
       const blackPx = getPixelFromXY?.(blackX, blackY);
       const basePx = getPixelFromXY?.(endpoints.base.x, endpoints.base.y);
       const near = d(mx, my, redPx.px, redPx.py) <= 30 || d(mx, my, bluePx.px, bluePx.py) <= 30 || (blackPx && d(mx, my, blackPx.px, blackPx.py) <= 30) || (basePx && d(mx, my, basePx.px, basePx.py) <= 30);
-      (gdEl as HTMLElement).style.cursor = near ? 'pointer' : '';
+      plotDiv.style.cursor = near ? 'pointer' : '';
     };
     const onGdMouseDown = (ev: MouseEvent) => {
       const endpoints = getSelectedComponentEndpoints?.();
@@ -1234,7 +1205,7 @@ export default function App() {
       const blackY = Y[selectedIndex!] + V[selectedIndex!] * scale;
       const blackPx = getPixelFromXY?.(blackX, blackY);
       if (!redPx || !bluePx || !blackPx) return;
-      const rect = (gdEl as HTMLElement).getBoundingClientRect();
+      const rect = plotDiv.getBoundingClientRect();
       const mx = ev.clientX - rect.left;
       const my = ev.clientY - rect.top;
       const d = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
@@ -1267,7 +1238,7 @@ export default function App() {
       // Temporarily disable pan during drag to avoid interference
       if (panEnabled && plotRef.current) {
         panWasEnabledDuringDragRef.current = true;
-        Plotly.relayout(plotRef.current as any, { dragmode: false });
+        Plotly.relayout(plotRef.current, { dragmode: false });
       } else {
         panWasEnabledDuringDragRef.current = false;
       }
@@ -1288,11 +1259,11 @@ export default function App() {
       ensureDomDragOverlay();
       updateDomDragOverlay(endpoints.base.x, endpoints.base.y, endpoints.base.x + dragRef.current.blackVec.dx * scale, endpoints.base.y + dragRef.current.blackVec.dy * scale);
     };
-    gdEl?.addEventListener('mousemove', onGdMouseMove, true);
-    gdEl?.addEventListener('mousedown', onGdMouseDown, true);
+    plotDiv.addEventListener('mousemove', onGdMouseMove, true);
+    plotDiv.addEventListener('mousedown', onGdMouseDown, true);
 
     const getXYFromClient = (clientX: number, clientY: number): { x: number; y: number } | null => {
-      const gd: any = plotRef.current;
+      const gd = plotRef.current;
       if (!gd || !gd._fullLayout) return null;
       const fl = gd._fullLayout;
       const rect = gd.getBoundingClientRect();
@@ -1308,7 +1279,7 @@ export default function App() {
     };
     // Helpers to map data to pixel and compute current component endpoints
     const getPixelFromXY = (x: number, y: number): { px: number; py: number } | null => {
-      const gd: any = plotRef.current;
+      const gd = plotRef.current;
       if (!gd || !gd._fullLayout) return null;
       const fl = gd._fullLayout;
       const xax = fl.xaxis; const yax = fl.yaxis;
@@ -1342,13 +1313,13 @@ export default function App() {
     const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 
     const updateDragOverlay = (x: number, y: number) => {
-      const gd: any = plotRef.current; if (!gd) return;
+      const gd = plotRef.current; if (!gd) return;
       // Create or update a small overlay marker at (x,y)
       const markerTraceName = '__drag_marker__';
-      const traces: any[] = gd.data || [];
-      let idx = traces.findIndex((t: any) => t.name === markerTraceName);
+      const traces = gd.data || [];
+      const idx = traces.findIndex((t) => t.name === markerTraceName);
       if (idx === -1) {
-        const add = { type: 'scatter', mode: 'markers', x: [x], y: [y], marker: { size: 10, color: 'orange', line: { color: 'black', width: 2 } }, name: markerTraceName, showlegend: false, hoverinfo: 'skip' } as any;
+        const add: Plotly.Data = { type: 'scatter', mode: 'markers', x: [x], y: [y], marker: { size: 10, color: 'orange', line: { color: 'black', width: 2 } }, name: markerTraceName, showlegend: false, hoverinfo: 'skip' };
         Plotly.addTraces(gd, [add]);
       } else {
         Plotly.restyle(gd, { x: [[x]], y: [[y]] }, [idx]);
@@ -1356,10 +1327,10 @@ export default function App() {
     };
 
     const ensureDragComponentTraces = () => {
-      const gd: any = plotRef.current; if (!gd) return;
-      const traces: any[] = gd.data || [];
-      const purpleIdx = traces.findIndex((t: any) => t.name === '__drag_purple__');
-      const toAdd: any[] = [];
+      const gd = plotRef.current; if (!gd) return;
+      const traces = gd.data || [];
+      const purpleIdx = traces.findIndex((t) => t.name === '__drag_purple__');
+      const toAdd: Plotly.Data[] = [];
       if (purpleIdx === -1) toAdd.push({ type: 'scatter', mode: 'lines+markers', x: [0,0], y: [0,0], line: { color: 'purple', width: 3 }, marker: { size: 4, color: 'purple' }, name: '__drag_purple__', showlegend: false, hoverinfo: 'skip' });
       if (toAdd.length) Plotly.addTraces(gd, toAdd);
     };
@@ -1393,7 +1364,7 @@ export default function App() {
     };
 
     const updateDomDragOverlay = (baseX: number, baseY: number, purpleEndX: number, purpleEndY: number) => {
-      const gd: any = plotRef.current; if (!gd) return;
+      const gd = plotRef.current; if (!gd) return;
       const el = document.getElementById('__drag_dom_purple__') as HTMLDivElement | null;
       if (!el) return;
       const line = el.querySelector('.line') as HTMLDivElement | null;
@@ -1402,7 +1373,7 @@ export default function App() {
       const p1 = getPixelFromXY?.(purpleEndX, purpleEndY);
       if (!p0 || !p1) return;
       // Convert plot-relative pixels to viewport coords using container rect
-      const rect = (gd as HTMLElement).getBoundingClientRect();
+      const rect = gd.getBoundingClientRect();
       const sx = rect.left + p0.px;
       const sy = rect.top + p0.py;
       const dx = (rect.left + p1.px) - sx;
@@ -1511,7 +1482,7 @@ export default function App() {
           // Temporarily disable pan during drag
           if (panEnabled && plotRef.current) {
             panWasEnabledDuringDragRef.current = true;
-            Plotly.relayout(plotRef.current as any, { dragmode: false });
+            Plotly.relayout(plotRef.current, { dragmode: false });
           } else {
             panWasEnabledDuringDragRef.current = false;
           }
@@ -1547,7 +1518,7 @@ export default function App() {
     };
 
     const updateGlowOverlay = (baseX: number, baseY: number, endX: number, endY: number) => {
-      const gd: any = plotRef.current; if (!gd) return;
+      const gd = plotRef.current; if (!gd) return;
       const el = document.getElementById('__glow_dom_vector__') as HTMLDivElement | null;
       if (!el) return;
       const wrap = el.querySelector('.wrap') as HTMLDivElement | null;
@@ -1574,8 +1545,8 @@ export default function App() {
       head.style.left = `${Math.max(0, len - headW)}px`;
       head.style.top = `-6px`;
       head.style.transform = 'none';
-      (el as any).dataset.baseX = String(baseX);
-      (el as any).dataset.baseY = String(baseY);
+      el.dataset.baseX = String(baseX);
+      el.dataset.baseY = String(baseY);
     };
 
     const removeGlowOverlay = () => {
@@ -1641,7 +1612,7 @@ export default function App() {
             glowFixedR: rSel,
             glowThetaMinRad: Math.min(thetaBase, thetaStart),
             glowThetaMaxRad: Math.max(thetaBase, thetaStart),
-          } as any;
+          };
           // Compute black vector at thetaStart exactly (field at (rSel, thetaStart))
           const VrT = rSel * Math.sin(thetaStart);
           const VthetaCoeffT = Math.cos(thetaStart);
@@ -1652,7 +1623,7 @@ export default function App() {
           // Temporarily disable pan during drag
           if (panEnabled && plotRef.current) {
             panWasEnabledDuringDragRef.current = true;
-            Plotly.relayout(plotRef.current as any, { dragmode: false });
+            Plotly.relayout(plotRef.current, { dragmode: false });
           } else {
             panWasEnabledDuringDragRef.current = false;
           }
@@ -1703,7 +1674,7 @@ export default function App() {
     };
 
     const updateThetaGlowOverlay = (baseX: number, baseY: number, endX: number, endY: number) => {
-      const gd: any = plotRef.current; if (!gd) return;
+      const gd = plotRef.current; if (!gd) return;
       const el = document.getElementById('__glow_dom_theta_vector__') as HTMLDivElement | null;
       if (!el) return;
       const wrap = el.querySelector('.wrap') as HTMLDivElement | null;
@@ -1740,9 +1711,9 @@ export default function App() {
     };
 
     const removeDragOverlay = () => {
-      const gd: any = plotRef.current; if (!gd) return;
-      const traces: any[] = gd.data || [];
-      const idx = traces.findIndex((t: any) => t.name === '__drag_marker__');
+      const gd = plotRef.current; if (!gd) return;
+      const traces = gd.data || [];
+      const idx = traces.findIndex((t) => t.name === '__drag_marker__');
       if (idx !== -1) Plotly.deleteTraces(gd, [idx]);
     };
 
@@ -1821,12 +1792,12 @@ export default function App() {
       let nx = 0, ny = 0;
       if (dragRef.current.line === 'radial') {
         const erx = Math.cos(thetaStar), ery = Math.sin(thetaStar);
-        let rAlong = clamp(mx * erx + my * ery, minR, maxR);
+        const rAlong = clamp(mx * erx + my * ery, minR, maxR);
         nx = rAlong * erx; ny = rAlong * ery;
         dragRef.current.currentR = rAlong;
         dragRef.current.currentThetaRad = thetaStar;
       } else {
-        let rUse = rStar; let ang = thetaM;
+        const rUse = rStar; const ang = thetaM;
         nx = rUse * Math.cos(ang); ny = rUse * Math.sin(ang);
         dragRef.current.currentR = rUse;
         dragRef.current.currentThetaRad = ang;
@@ -1856,7 +1827,7 @@ export default function App() {
       if (!dragRef.current.active || selectedIndex === null) return;
       // Flush any pending move to get final position before snapping
       if (rafDragIdRef.current != null) {
-        try { cancelAnimationFrame(rafDragIdRef.current); } catch {}
+        cancelAnimationFrame(rafDragIdRef.current);
         rafDragIdRef.current = null;
       }
       const pending = pendingDragClientRef.current;
@@ -1991,25 +1962,23 @@ export default function App() {
         if (droppedAtBase) {
         suppressGlowRef.current = true;
         glowSuppressedSelectionIdxRef.current = selectedIndex;
-          try { removeGlowOverlay(); } catch {}
-          try { removeThetaGlowOverlay(); } catch {}
+          try { removeGlowOverlay(); } catch { /* best effort: only affects highlighting */ }
+          try { removeThetaGlowOverlay(); } catch { /* best effort: only affects highlighting */ }
           // Restore any underlying Plotly arrow colors hidden by overlays
         try {
           const idx = glowHiddenIdxRef.current;
           if (idx !== null && plotRef.current) {
-            const prop: any = {}; prop[`annotations[${idx}].arrowcolor`] = 'rgba(50,50,50,0.8)';
-            Plotly.relayout(plotRef.current as any, prop as any);
+            setArrowColor(plotRef.current, idx, 'rgba(50,50,50,0.8)');
             glowHiddenIdxRef.current = null;
           }
-        } catch {}
+        } catch { /* best effort: only affects highlighting */ }
           try {
             const idxT = thetaGlowHiddenIdxRef.current;
             if (idxT !== null && plotRef.current) {
-              const prop: any = {}; prop[`annotations[${idxT}].arrowcolor`] = 'rgba(50,50,50,0.8)';
-              Plotly.relayout(plotRef.current as any, prop as any);
+              setArrowColor(plotRef.current, idxT, 'rgba(50,50,50,0.8)');
               thetaGlowHiddenIdxRef.current = null;
             }
-          } catch {}
+          } catch { /* best effort: only affects highlighting */ }
           // Clear all glow constraints
         dragRef.current.glowMinR = undefined;
         dragRef.current.glowMaxR = undefined;
@@ -2052,7 +2021,7 @@ export default function App() {
                 }
               }
             }
-          } catch {}
+          } catch { /* best effort: only affects highlighting */ }
           try {
             // Restore gray theta+1 glow overlay
             const elT = document.getElementById('__glow_dom_theta_vector__') as HTMLDivElement | null;
@@ -2075,7 +2044,7 @@ export default function App() {
               ensureThetaGlowOverlay();
               updateThetaGlowOverlay(bxT, byT, exT, eyT);
             }
-          } catch {}
+          } catch { /* best effort: only affects highlighting */ }
           // Clear constraints for next drag
           dragRef.current.glowMinR = undefined;
           dragRef.current.glowMaxR = undefined;
@@ -2088,7 +2057,7 @@ export default function App() {
       // Restore pan if it was enabled before drag
       if (panWasEnabledDuringDragRef.current) {
         panWasEnabledDuringDragRef.current = false;
-        if (plotRef.current) Plotly.relayout(plotRef.current as any, { dragmode: 'pan' });
+        if (plotRef.current) Plotly.relayout(plotRef.current, { dragmode: 'pan' });
       }
     };
 
@@ -2129,11 +2098,10 @@ export default function App() {
         try {
           const idx = glowHiddenIdxRef.current;
           if (idx !== null && plotRef.current) {
-            const prop: any = {}; prop[`annotations[${idx}].arrowcolor`] = 'rgba(50,50,50,0.8)';
-            Plotly.relayout(plotRef.current as any, prop as any);
+            setArrowColor(plotRef.current, idx, 'rgba(50,50,50,0.8)');
             glowHiddenIdxRef.current = null;
           }
-        } catch {}
+        } catch { /* best effort: only affects highlighting */ }
       } else {
       ensureGlowStyles();
       ensureGlowOverlay();
@@ -2158,15 +2126,13 @@ export default function App() {
           const ey = by + V[idx] * scale;
           updateGlowOverlay(bx, by, ex, ey);
           // Hide the underlying Plotly arrow so thickness appears identical
-          const gd: any = plotRef.current;
+          const gd = plotRef.current;
           try {
             if (gd) {
-              const prop: any = {};
-              prop[`annotations[${idx}].arrowcolor`] = 'rgba(0,0,0,0)';
-              Plotly.relayout(gd, prop as any);
+              setArrowColor(gd, idx, 'rgba(0,0,0,0)');
               glowHiddenIdxRef.current = idx;
             }
-          } catch {}
+          } catch { /* best effort: only affects highlighting */ }
         } else {
           removeGlowOverlay();
         }
@@ -2191,7 +2157,7 @@ export default function App() {
         updateThetaGlowOverlay(bx, by, ex, ey);
         }
       } else {
-        try { removeThetaGlowOverlay(); } catch {}
+        try { removeThetaGlowOverlay(); } catch { /* best effort: only affects highlighting */ }
       }
       }
     } else {
@@ -2201,20 +2167,17 @@ export default function App() {
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
-      if (plotRef.current) {
-        plotRef.current.removeAllListeners?.('plotly_click');
-        plotRef.current.removeAllListeners?.('plotly_clickannotation');
-        plotRef.current.removeAllListeners?.('plotly_annotationclick');
-      }
+      plotDiv.removeAllListeners?.('plotly_click');
+      plotDiv.removeAllListeners?.('plotly_clickannotation');
+      plotDiv.removeAllListeners?.('plotly_annotationclick');
       // Remove DOM listeners
-      const gdEl: any = plotRef.current as any;
-      try { gdEl?.removeEventListener?.('mousemove', onGdMouseMove, true); } catch {}
-      try { gdEl?.removeEventListener?.('mousedown', onGdMouseDown, true); } catch {}
+      plotDiv.removeEventListener('mousemove', onGdMouseMove, true);
+      plotDiv.removeEventListener('mousedown', onGdMouseDown, true);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       // Cancel any pending animation frame
       if (rafDragIdRef.current != null) {
-        try { cancelAnimationFrame(rafDragIdRef.current); } catch {}
+        cancelAnimationFrame(rafDragIdRef.current);
         rafDragIdRef.current = null;
       }
       pendingDragClientRef.current = null;
@@ -2223,30 +2186,25 @@ export default function App() {
       removeThetaGlowOverlay();
       // Restore hidden underlying vector arrow color
       try {
-        if (glowHiddenIdxRef.current !== null && plotRef.current) {
-          const prop: any = {};
-          prop[`annotations[${glowHiddenIdxRef.current}].arrowcolor`] = 'rgba(50,50,50,0.8)';
-          Plotly.relayout(plotRef.current as any, prop as any);
+        if (glowHiddenIdxRef.current !== null) {
+          setArrowColor(plotDiv, glowHiddenIdxRef.current, 'rgba(50,50,50,0.8)');
           glowHiddenIdxRef.current = null;
         }
-      } catch {}
+      } catch { /* best effort: only affects highlighting */ }
       try {
-        if (thetaGlowHiddenIdxRef.current !== null && plotRef.current) {
-          const prop: any = {};
-          prop[`annotations[${thetaGlowHiddenIdxRef.current}].arrowcolor`] = 'rgba(50,50,50,0.8)';
-          Plotly.relayout(plotRef.current as any, prop as any);
+        if (thetaGlowHiddenIdxRef.current !== null) {
+          setArrowColor(plotDiv, thetaGlowHiddenIdxRef.current, 'rgba(50,50,50,0.8)');
           thetaGlowHiddenIdxRef.current = null;
         }
-      } catch {}
+      } catch { /* best effort: only affects highlighting */ }
     };
   }, [scale, density, maxRadius, selectedIndex, panEnabled, preservedCopies, preservedSelections, diffInfo]);
 
   // Purge on unmount only
   useEffect(() => {
+    const plotDiv = plotRef.current;
     return () => {
-      if (plotRef.current) {
-        try { Plotly.purge(plotRef.current); } catch {}
-      }
+      if (plotDiv) Plotly.purge(plotDiv);
     };
   }, []);
 
@@ -2266,11 +2224,11 @@ export default function App() {
   // External controls
   const setDragMode = (enablePan: boolean) => {
     setPanEnabled(enablePan);
-    if (plotRef.current) Plotly.relayout(plotRef.current as any, { dragmode: enablePan ? 'pan' : false });
+    if (plotRef.current) Plotly.relayout(plotRef.current, { dragmode: enablePan ? 'pan' : false });
   };
 
   const getCurrentRanges = (): { x: [number, number]; y: [number, number] } => {
-    const gd: any = plotRef.current;
+    const gd = plotRef.current;
     const def = initialRangesRef.current || { x: [-5, 5], y: [-5, 5] };
     if (!gd || !gd._fullLayout) return def;
     const xr = gd._fullLayout.xaxis?.range as [number, number] | undefined;
@@ -2279,7 +2237,7 @@ export default function App() {
   };
 
   const applyRanges = (x: [number, number], y: [number, number]) => {
-    if (plotRef.current) Plotly.relayout(plotRef.current as any, { 'xaxis.range': x, 'yaxis.range': y });
+    if (plotRef.current) Plotly.relayout(plotRef.current, { 'xaxis.range': x, 'yaxis.range': y });
   };
 
   const zoom = (factor: number) => {
