@@ -125,6 +125,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
   const [phoneSize, setPhoneSize] = useState<{ width: number; height: number } | null>(null);
   const drawnPhoneSizeRef = useRef<typeof phoneSize>(null);
   const touchApiRef = useRef<PlotTouchApi | null>(null);
+  // Puts the glowing vectors back in place after a zoom
   const refreshGlowsRef = useRef<(() => void) | null>(null);
 
   const density = useMemo(() => [1, 2, 3, 4, 4.5, 5, 6][densityIdx], [densityIdx]);
@@ -2121,12 +2122,17 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       return { x: rect.left + at.px, y: rect.top + at.py };
     };
 
+    // Keep the glowing vectors in place when the plot is zoomed or moved
+    const refreshGlows = () => {
+      for (const { kind, base, tip } of getGlows()) {
+        (kind === 'r' ? updateGlowOverlay : updateThetaGlowOverlay)(base.x, base.y, tip.x, tip.y);
+      }
+    };
+    refreshGlowsRef.current = refreshGlows;
+    plotDiv.on('plotly_relayouting', refreshGlows);
+    plotDiv.on('plotly_relayout', refreshGlows);
+
     if (isPhone) {
-      refreshGlowsRef.current = () => {
-        for (const { kind, base, tip } of getGlows()) {
-          (kind === 'r' ? updateGlowOverlay : updateThetaGlowOverlay)(base.x, base.y, tip.x, tip.y);
-        }
-      };
       touchApiRef.current = {
         glows: () => getGlows().map(({ kind, base, tip }) => ({ kind, base: toScreen(base), tip: toScreen(tip) })),
         pointNear: (at, reach) => {
@@ -2248,6 +2254,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
     return () => {
       window.removeEventListener('resize', onResize);
       plotDiv.removeAllListeners?.('plotly_click');
+      plotDiv.removeAllListeners?.('plotly_relayouting');
+      plotDiv.removeAllListeners?.('plotly_relayout');
       plotDiv.removeAllListeners?.('plotly_clickannotation');
       plotDiv.removeAllListeners?.('plotly_annotationclick');
       // Remove DOM listeners
