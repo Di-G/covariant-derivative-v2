@@ -50,6 +50,19 @@ const PlotButton = ({ label, onClick, children }: { label: string; onClick: () =
   </button>
 );
 
+// The colours Plotly uses for its Viridis scale, which colours the points
+const VIRIDIS = ['#440154', '#48186a', '#472d7b', '#424086', '#3b528b', '#33638d', '#2c728e', '#26828e', '#21918c',
+  '#1fa088', '#28ae80', '#3fbc73', '#5ec962', '#84d44b', '#addc30', '#d8e219', '#fde725'];
+
+const ColorScale = ({ min, max }: { min: number; max: number }) => (
+  <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-4 py-1.5 text-xs text-gray-600">
+    <span>Point colour = length |V|</span>
+    <span className="font-mono">{min}</span>
+    <span aria-hidden data-color-scale className="h-2.5 flex-1 rounded" style={{ background: `linear-gradient(to right, ${VIRIDIS.join(', ')})` }} />
+    <span className="font-mono">{max}</span>
+  </div>
+);
+
 const ComponentRow = ({ color, name, value }: { color: string; name: ReactNode; value: string }) => (
   <div className="flex items-center gap-2 py-1">
     <Swatch color={color} /><span className="flex-1 text-gray-600">{name}</span><span className="font-mono">{value}</span>
@@ -104,11 +117,12 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
   );
 };
 
-export function PhoneApp({ plot, info, derivative, isOuter, sliders, keepHistory, onKeepHistory, onTryAgain, onClear, onZoom, onResetView }: {
+export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, keepHistory, onKeepHistory, onTryAgain, onClear, onZoom, onResetView }: {
   plot: ReactNode;
   info: SelectedInfo | null;
   derivative: Derivative | null;
   isOuter: boolean;
+  maxLength: number;
   sliders: Slider[];
   keepHistory: boolean;
   onKeepHistory: (on: boolean) => void;
@@ -137,6 +151,7 @@ export function PhoneApp({ plot, info, derivative, isOuter, sliders, keepHistory
       <div className="flex min-h-0 flex-1 flex-col landscape:flex-row">
         {plot}
         <div className="flex min-h-0 flex-1 flex-col">
+          <ColorScale min={1} max={maxLength} />
           {/* The key makes each tab, and each new result, start at the top */}
           <main key={tab === 'result' ? `${info?.r} ${info?.theta} ${derivative?.mode}` : tab} className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm">
             {tab === 'result' && (

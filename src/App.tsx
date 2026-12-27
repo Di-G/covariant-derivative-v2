@@ -108,8 +108,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
     glowFixedR?: number;
     glowThetaMinRad?: number;
     glowThetaMaxRad?: number;
-    // special flag for yellow dot mode
-    specialYellowDotMode?: boolean;
   }>({ active: false, component: null, line: null, r0: 0, theta0Rad: 0, currentR: 0, currentThetaRad: 0, overlayAdded: false });
 
   // Throttle drag updates to animation frames for smoother dragging
@@ -574,7 +572,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         arrowwidth: 3,
         arrowcolor: 'red',
         opacity: 0.9,
-        captureevents: false,
+        captureevents: true, // keeps the point's pop-up from covering the arrows
         name: 'component:red',
       });
       annotations.push({
@@ -589,7 +587,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         arrowwidth: 3,
         arrowcolor: 'blue',
         opacity: 0.9,
-        captureevents: false,
+        captureevents: true,
         name: 'component:blue',
       });
       // Do not draw the resultant (purple) arrow; the existing black vector already represents it
@@ -1035,73 +1033,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         selectPoint(p.pointIndex);
         return;
       }
-
-      // Check if clicked on yellow dot (base point) - completely disable it
-      const yellowDotIdx = data.findIndex((t) => t.name === '__yellow_base_dot__');
-      if (p.curveNumber === yellowDotIdx) {
-        // Enable special drag mode where dropping at any dot will select that dot
-        if (selectedIndex !== null) {
-          const grid = gridRef.current;
-          if (!grid) return;
-          const { X, Y } = grid;
-          const x = X[selectedIndex];
-          const y = Y[selectedIndex];
-          const r0 = R[selectedIndex];
-          const theta0Rad = Theta[selectedIndex];
-          
-          // Set up drag for the black vector (purple following vector)
-          dragRef.current = { 
-            active: true, 
-            component: 'black', 
-            line: null, 
-            r0, 
-            theta0Rad, 
-            currentR: r0, 
-            currentThetaRad: theta0Rad, 
-            overlayAdded: false,
-            specialYellowDotMode: true // Special flag for yellow dot behavior
-          };
-          
-          // Show initial DOM overlay exactly at the base pick location
-          const Vr = r0 * Math.sin(theta0Rad);
-          const Vtheta = Math.cos(theta0Rad);
-          const VtPhys = Vtheta * r0;
-          const erx = Math.cos(theta0Rad), ery = Math.sin(theta0Rad);
-          const etx = -Math.sin(theta0Rad), ety = Math.cos(theta0Rad);
-          const redVec = { dx: Vr * erx, dy: Vr * ery };
-          const blueVec = { dx: VtPhys * etx, dy: VtPhys * ety };
-          const blackVec = { 
-            dx: redVec.dx + blueVec.dx, 
-            dy: redVec.dy + blueVec.dy 
-          };
-          dragRef.current.blackVec = blackVec;
-          
-          // Show initial DOM overlay
-          ensureDomDragOverlay();
-          updateDomDragOverlay(x, y, x + blackVec.dx * scale, y + blackVec.dy * scale);
-          
-          // Temporarily disable pan during drag
-          if (panEnabled && plotRef.current) {
-            panWasEnabledDuringDragRef.current = true;
-            Plotly.relayout(plotRef.current, { dragmode: false });
-          } else {
-            panWasEnabledDuringDragRef.current = false;
-          }
-        }
-        return;
-      }
-
     };
     plotDiv.on('plotly_click', onClick);
-
-    // Show a hand over the selected point, the one that can be clicked again
-    const onGdMouseMove = (ev: MouseEvent) => {
-      const basePx = selectedIndex === null ? null : getPixelFromXY(X[selectedIndex], Y[selectedIndex]);
-      const rect = plotDiv.getBoundingClientRect();
-      const near = basePx && Math.hypot(ev.clientX - rect.left - basePx.px, ev.clientY - rect.top - basePx.py) <= 30;
-      plotDiv.style.cursor = near ? 'pointer' : '';
-    };
-    plotDiv.addEventListener('mousemove', onGdMouseMove, true);
 
     const getXYFromClient = (clientX: number, clientY: number): { x: number; y: number } | null => {
       const gd = plotRef.current;
@@ -1129,7 +1062,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const py = yax.l2p(y) + yax._offset;
       return { px, py };
     };
-    const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 
     const updateDragOverlay = (x: number, y: number) => {
       if (isPhone) return; // redrawing the plot here would make the finger lag
@@ -1546,11 +1478,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       if (!pos) return;
       const { x: mx, y: my } = pos;
       const grid = gridRef.current; if (!grid) return;
-      const { thetaValsRad, rVals } = grid;
-      const minR = rVals[0] ?? 1;
-      const maxR = maxRadius;
 
-      const rM = Math.sqrt(mx * mx + my * my);
       const thetaM = Math.atan2(my, mx);
       // If dragging the glow arrow, constrain along its radial segment [glowMinR, glowMaxR] at fixed theta
       if (dragRef.current.glowMinR !== undefined && dragRef.current.glowMaxR !== undefined && dragRef.current.glowThetaRad !== undefined) {
@@ -1589,49 +1517,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         updateDomDragOverlay(nx, ny, purpleEndX, purpleEndY);
         return;
       }
-      let thetaIdx = 0; let bestAng = Infinity;
-      for (let i = 0; i < thetaValsRad.length; i++) {
-        const d = Math.abs(Math.atan2(Math.sin(thetaM - thetaValsRad[i]), Math.cos(thetaM - thetaValsRad[i])));
-        if (d < bestAng) { bestAng = d; thetaIdx = i; }
-      }
-      const thetaStar = thetaValsRad[thetaIdx];
-      let rIdx = 0; let bestDR = Infinity;
-      for (let i = 0; i < rVals.length; i++) {
-        const d = Math.abs(rM - rVals[i]);
-        if (d < bestDR) { bestDR = d; rIdx = i; }
-      }
-      const rStar = rVals[rIdx];
-
-      const distToRadial = Math.abs(-Math.sin(thetaStar) * mx + Math.cos(thetaStar) * my);
-      const distToCircle = Math.abs(rM - rStar);
-
-      const current = dragRef.current.line; const margin = 1.15;
-      if (current === 'radial') {
-        if (distToCircle > distToRadial * margin) dragRef.current.line = 'radial'; else if (distToRadial > distToCircle * margin) dragRef.current.line = 'circle';
-      } else if (current === 'circle') {
-        if (distToRadial > distToCircle * margin) dragRef.current.line = 'circle'; else if (distToCircle > distToRadial * margin) dragRef.current.line = 'radial';
-      } else {
-        dragRef.current.line = distToRadial <= distToCircle ? 'radial' : 'circle';
-      }
-
-      let nx = 0, ny = 0;
-      if (dragRef.current.line === 'radial') {
-        const erx = Math.cos(thetaStar), ery = Math.sin(thetaStar);
-        const rAlong = clamp(mx * erx + my * ery, minR, maxR);
-        nx = rAlong * erx; ny = rAlong * ery;
-        dragRef.current.currentR = rAlong;
-        dragRef.current.currentThetaRad = thetaStar;
-      } else {
-        const rUse = rStar; const ang = thetaM;
-        nx = rUse * Math.cos(ang); ny = rUse * Math.sin(ang);
-        dragRef.current.currentR = rUse;
-        dragRef.current.currentThetaRad = ang;
-      }
-      // Ensure DOM overlay (but do not spam Plotly restyles during drag)
-      ensureDomDragOverlay();
-      const purpleEndX = nx + dragRef.current.blackVec!.dx * scale;
-      const purpleEndY = ny + dragRef.current.blackVec!.dy * scale;
-      updateDomDragOverlay(nx, ny, purpleEndX, purpleEndY);
     };
 
     const onMouseMove = (e: { clientX: number; clientY: number }) => {
@@ -1731,17 +1616,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         }
       }
 
-      // Special handling for yellow dot mode - select the target dot
-      if (dragRef.current.specialYellowDotMode && bestIdx !== -1) {
-        setSelectedIndex(bestIdx);
-        // Clear any existing preserved copies to show only red/blue vectors
-        setPreservedCopies([]);
-        // Clear the special mode flag
-        dragRef.current.specialYellowDotMode = false;
-      } else {
-        // Only persist preserved copies if a glow drop landed exactly at the original selected dot
-        // Skip preserved copy creation for special yellow dot mode - we just want to select the target dot
-        if (dragRef.current.blackVec && droppedAtBase) {
+      // Only keep a copy if a glowing vector landed exactly at the selected dot
+      if (dragRef.current.blackVec && droppedAtBase) {
         const baseX = bestIdx !== -1 ? X[bestIdx] : tx;
         const baseY = bestIdx !== -1 ? Y[bestIdx] : ty;
         const base = { x: baseX, y: baseY };
@@ -1777,7 +1653,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         
         const isThetaDrag = dragRef.current.glowFixedR !== undefined && dragRef.current.glowThetaMinRad !== undefined;
         setPreservedCopies((prev) => [...prev, { base, purpleEnd, cyanEnd, magentaEnd, mode: isThetaDrag ? 'theta' : 'r' }]);
-      }
       }
       
       dragRef.current.active = false;
@@ -2055,7 +1930,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       plotDiv.removeAllListeners?.('plotly_relayouting');
       plotDiv.removeAllListeners?.('plotly_relayout');
       // Remove DOM listeners
-      plotDiv.removeEventListener('mousemove', onGdMouseMove, true);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       // Cancel any pending animation frame
@@ -2200,6 +2074,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         info={selectedInfo}
         derivative={diffInfo}
         isOuter={selectedInfo?.r === maxRadius}
+        maxLength={maxRadius} // the field's length equals r
         sliders={[
           { label: 'Vector Scale', value: scale.toFixed(2), min: 0.1, max: 1, step: 0.05, position: scale, onChange: changeScale },
           { label: 'Grid Density', value: description, min: 0, max: 6, step: 1, position: densityIdx, onChange: (v) => { clearAll(); setDensityIdx(v); } },
