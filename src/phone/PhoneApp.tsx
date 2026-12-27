@@ -30,6 +30,7 @@ const TABS = [
 
 const Vr = () => <>V<sup>r</sup></>;
 const Vtheta = () => <>V<sup>θ</sup></>;
+const Gamma = ({ up, down }: { up: string; down: string }) => <>Γ<sup>{up}</sup><sub>{down}</sub></>;
 const Swatch = ({ color }: { color: string }) => (
   <span aria-hidden className="inline-block h-[3px] w-5 shrink-0 rounded" style={{ background: color }} />
 );
@@ -83,6 +84,29 @@ const Selected = ({ info, isOuter }: { info: SelectedInfo; isOuter: boolean }) =
   </>
 );
 
+// Each covariant derivative as "plain change + Γ part"
+const WORKING = [
+  {
+    along: 'r', of: <Vr />, name: 'Vr', rule: <>∂<sub>r</sub> <Vr /></>, steps: <>∂<sub>r</sub>(r sin θ) = sin θ</>,
+    change: (_r: number, theta: number) => Math.sin(theta), gamma: () => 0,
+  },
+  {
+    along: 'r', of: <Vtheta />, name: 'Vtheta', rule: <>∂<sub>r</sub> <Vtheta /> + <Gamma up="θ" down="rθ" /> <Vtheta /></>,
+    steps: <>0 + (1/r) cos θ = cos θ / r</>,
+    change: () => 0, gamma: (r: number, theta: number) => Math.cos(theta) / r,
+  },
+  {
+    along: 'θ', of: <Vr />, name: 'Vr', rule: <>∂<sub>θ</sub> <Vr /> + <Gamma up="r" down="θθ" /> <Vtheta /></>,
+    steps: <>r cos θ − r cos θ = 0</>,
+    change: (r: number, theta: number) => r * Math.cos(theta), gamma: (r: number, theta: number) => -r * Math.cos(theta),
+  },
+  {
+    along: 'θ', of: <Vtheta />, name: 'Vtheta', rule: <>∂<sub>θ</sub> <Vtheta /> + <Gamma up="θ" down="θr" /> <Vr /></>,
+    steps: <>−sin θ + (1/r) r sin θ = 0</>,
+    change: (_r: number, theta: number) => -Math.sin(theta), gamma: (_r: number, theta: number) => Math.sin(theta),
+  },
+];
+
 const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) => {
   const along = d.mode === 'r' ? 'r' : 'θ';
   const rows = [
@@ -96,6 +120,7 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
       formula: d.mode === 'r' ? 'cos(θ)/r' : '0', expected: d.analyticVthetaCoeff, matches: d.matchVthetaComp,
     },
   ];
+  const working = WORKING.filter((w) => w.along === along);
   // Avoid showing "-0.000"
   const show = (value: number) => (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);
   return (
@@ -111,11 +136,30 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
             <Swatch color={row.movedColor} />moved {show(row.moved)} − <Swatch color={row.hereColor} />here {show(row.here)}
           </div>
           <div className="text-xs text-gray-600">Formula: {row.formula}{row.formula !== '0' && <> = {show(row.expected)}</>}</div>
+          <div className="text-xs text-gray-600">
+            Plain change ∂<sub>{along}</sub> {row.name}: {show(working[i].change(info.r, info.theta))}; Γ part: {show(working[i].gamma(info.r, info.theta))}
+          </div>
         </div>
       ))}
     </>
   );
 };
+
+const Explanation = ({ mode }: { mode: Derivative['mode'] }) => (
+  <div className="mt-3 space-y-2 text-gray-600">
+    <p>
+      {mode === 'r'
+        ? <>You brought the vector from r + 1 inwards along the same line, keeping it parallel to itself.</>
+        : <>You brought the vector from θ + 1 back along the same circle, keeping it parallel to itself.</>}
+      {' '}Split into components at your point (cyan and magenta), it is compared with the vector already there (red and blue).
+    </p>
+    <p>
+      {mode === 'r'
+        ? <><Vtheta /> itself doesn't change along r, but a step in θ gets longer further out. The Γ part adds that.</>
+        : <>All vectors on one circle are equal. <Vr /> and <Vtheta /> only change because the r and θ directions turn, and the Γ part cancels that.</>}
+    </p>
+  </div>
+);
 
 export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, keepHistory, onKeepHistory, onTryAgain, onClear, onZoom, onResetView }: {
   plot: ReactNode;
@@ -174,6 +218,7 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
                     <PlainButton onClick={onClear}>Clear</PlainButton>
                   </div>
                 )}
+                {info && derivative && <Explanation mode={derivative.mode} />}
               </>
             )}
             {tab === 'settings' && (
@@ -199,6 +244,8 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
               <div className="space-y-3">
                 <ul className="space-y-1.5">
                   {([
+                    ['#dd9c9c', <>Circle: r stays the same</>],
+                    ['#a2a2e0', <>Line from the centre: θ stays the same</>],
                     ['red', <>Radial component <Vr /></>],
                     ['blue', <>Tangential component <Vtheta /></>],
                     ['black', <>Field vector; glowing: the one at r + 1</>],
@@ -214,12 +261,36 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
                   A moved vector stays parallel to itself. Splitting it into components at your point and subtracting the
                   red and blue ones gives the covariant derivative.
                 </p>
-                <div className="space-y-1 font-mono text-[13px]">
-                  <div>∇<sub>r</sub> <Vr /> = ∂<sub>r</sub> <Vr /> = sin(θ)</div>
-                  <div>∇<sub>r</sub> <Vtheta /> = ∂<sub>r</sub> <Vtheta /> + (1/r) <Vtheta /> = cos(θ)/r</div>
-                  <div>∇<sub>θ</sub> <Vr /> = ∂<sub>θ</sub> <Vr /> − r <Vtheta /> = 0</div>
-                  <div>∇<sub>θ</sub> <Vtheta /> = ∂<sub>θ</sub> <Vtheta /> + (1/r) <Vr /> = 0</div>
-                </div>
+                <section>
+                  <h2 className="mb-1 font-semibold">Christoffel symbols (Γ)</h2>
+                  <p className="mb-2 text-gray-600">
+                    On a polar grid the r and θ directions change from point to point. Γ corrects for that. These are the only ones that
+                    aren't 0:
+                  </p>
+                  <ul className="space-y-2">
+                    {([
+                      [<><Gamma up="r" down="θθ" /> = −r</>, 'Going round a circle, the θ direction turns towards the centre.'],
+                      [<><Gamma up="θ" down="rθ" /> = 1/r</>, 'Going outwards, a step in θ gets longer.'],
+                      [<><Gamma up="θ" down="θr" /> = 1/r</>, 'Going round a circle, the r direction turns towards θ.'],
+                    ] as [ReactNode, string][]).map(([symbol, meaning]) => (
+                      <li key={meaning} className="flex items-baseline gap-3">
+                        <span className="w-20 shrink-0 font-mono text-[13px]">{symbol}</span><span className="text-gray-600">{meaning}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <section>
+                  <h2 className="mb-1 font-semibold">Covariant derivatives</h2>
+                  <p className="mb-2 text-gray-600">Each is the plain change ∂ plus a Γ part. For this field:</p>
+                  <div className="space-y-2 font-mono text-[13px]">
+                    {WORKING.map((w) => (
+                      <div key={w.along + w.name}>
+                        <div>∇<sub>{w.along}</sub> {w.of} = {w.rule}</div>
+                        <div className="pl-5 text-gray-600">= {w.steps}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
               </div>
             )}
           </main>
