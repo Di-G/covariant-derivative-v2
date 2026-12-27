@@ -11,5 +11,5 @@ export const AXIS_COLORS: Record<Axis, string> = { x: GLOW_COLORS.r, y: GLOW_COL
 export type Point = { x: number; y: number };
 
 // The point one step further along an axis
-export const stepFrom = ({ x, y }: Point, along: Axis): Point =>
-  along === 'x' ? { x: x + 1, y } : { x, y: y + 1 };
+export const stepFrom = ({ x, y }: Point, along: Axis, step = 1): Point =>
+  along === 'x' ? { x: x + step, y } : { x, y: y + step };

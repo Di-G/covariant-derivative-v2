@@ -14,11 +14,12 @@ type View = { x: [number, number]; y: [number, number] };
 export type ViewControls = { zoom(factor: number): void; reset(): void };
 
 // The square grid with the field on it, and the two glowing vectors that can be dragged to the selected point
-export function CartesianPlot({ gridSize, scale, point, moved, night, controls, className, onSelect, onDrag, onMoved }: {
+export function CartesianPlot({ gridSize, scale, point, moved, step, night, controls, className, onSelect, onDrag, onMoved }: {
   gridSize: number;
   scale: number;
   point: Point | null;
   moved: Axis | null; // the axis along which a vector was brought to the point
+  step: number; // how far away that vector came from
   night: boolean;
   controls: MutableRefObject<ViewControls | null>;
   className: string;
@@ -62,7 +63,10 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
     const whole = Array.from({ length: 2 * gridSize + 1 }, (_, i) => i - gridSize);
     // At the centre the field has a sharp corner and no derivative, so it isn't offered
     const points = whole.flatMap((y) => whole.map((x) => ({ x, y }))).filter(({ x, y }) => x !== 0 || y !== 0);
-    const glowing = point && !moved ? AXES.map((along) => ({ along, base: stepFrom(point, along) })) : [];
+    // Where the vectors to compare with come from: both to choose from, or the one that was moved
+    const sources = !point ? []
+      : moved ? [{ along: moved, base: stepFrom(point, moved, step) }]
+      : AXES.map((along) => ({ along, base: stepFrom(point, along) }));
 
     const end = gridSize + 1;
     const data: Plotly.Data[] = [];
@@ -76,7 +80,7 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
       type: 'scatter', mode: 'markers', hoverinfo: 'skip', x: points.map((p) => p.x), y: points.map((p) => p.y),
       marker: { size: 6, color: points.map((p) => fieldY(p.x, p.y)), colorscale: 'Viridis', line: { color: 'white', width: 1 } },
     });
-    for (const { along, base } of glowing) {
+    for (const { along, base } of sources) {
       data.push({
         type: 'scatter', mode: 'markers', hoverinfo: 'skip', x: [base.x], y: [base.y],
         marker: { size: 8, color: AXIS_COLORS[along], line: { color: 'white', width: 1 } },
@@ -94,12 +98,13 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
       showarrow: true, arrowhead: 2, arrowsize: bold ? 0.5 : 1, arrowwidth: bold ? 3 : 1.8, arrowcolor: color,
     });
     const annotations = points
-      .filter((p) => !(point && samePoint(p, point)) && !glowing.some(({ base }) => samePoint(p, base)))
+      .filter((p) => !(point && samePoint(p, point)) && !sources.some(({ base }) => samePoint(p, base)))
       .map((p) => arrow(p, tipOf(p), FIELD_COLOR, false));
     if (point) {
       const atPoint = [{ length: fieldY(point.x, point.y), color: 'blue' }];
       if (moved) {
-        const from = stepFrom(point, moved);
+        const from = sources[0].base;
+        if (fieldY(from.x, from.y) > 0) annotations.push(arrow(from, tipOf(from), AXIS_COLORS[moved], true));
         atPoint.push({ length: fieldY(from.x, from.y), color: 'purple' });
       }
       // The shorter one goes on top, so both tips can be seen
@@ -141,7 +146,7 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
       el.style.top = `${from.py}px`;
       placeArrow(el, from, toPixel({ x: base.x, y: base.y + vector * scale }), 3, gap);
     };
-    const overlays = glowing.map(({ along, base }) => {
+    const overlays = (moved ? [] : sources).map(({ along, base }) => {
       const el = document.createElement('div');
       const vector = fieldY(base.x, base.y);
       const show = () => {
@@ -205,7 +210,7 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
     return () => overlays.forEach(({ el }) => el.remove());
     // The handlers only set state, so they needn't redraw the plot
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gridSize, scale, point, moved, night, size, view]);
+  }, [gridSize, scale, point, moved, step, night, size, view]);
 
   useEffect(() => {
     const plot = plotRef.current;

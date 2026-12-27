@@ -15,31 +15,75 @@ const Vy = () => <>V<sub>y</sub></>;
 const FORMULA = <><Vx /> = 0, <Vy /> = √(x² + y²)</>;
 const GREY = 'text-gray-600 dark:text-gray-400';
 const AXIS_TEXT: Record<Axis, string> = { x: 'text-orange-700 dark:text-orange-400', y: 'text-green-700 dark:text-green-400' };
-const Rate = ({ of, along }: { of: ReactNode; along: Axis }) => <>∂{of}/∂{along}</>;
+const Rate = ({ of, along }: { of: ReactNode; along: Axis }) => <span className="whitespace-nowrap">∂{of}/∂{along}</span>;
 
 const Hint = ({ children }: { children: ReactNode }) => (
   <p className="mb-2 rounded-lg bg-blue-50 dark:bg-blue-950 px-3 py-2" data-hint>{children}</p>
 );
 
-const DerivativeResult = ({ point, along }: { point: Point; along: Axis }) => {
+const STEPS = [1, 0.5, 0.1];
+// Avoids showing 3.1 as 3.1000000000000001
+const short = (value: number) => Number(value.toFixed(1));
+
+const DerivativeResult = ({ point, along, step, triedSteps, onStep }: {
+  point: Point; along: Axis; step: number; triedSteps: number[]; onStep: (step: number) => void;
+}) => {
   const here = fieldY(point.x, point.y);
-  const from = stepFrom(point, along);
-  const moved = fieldY(from.x, from.y);
-  const exact = point[along] / here;
+  const movedFrom = (by: number) => {
+    const { x, y } = stepFrom(point, along, by);
+    return fieldY(x, y);
+  };
+  const cell = 'py-1 pl-2 text-right font-mono';
   return (
     <>
-      <h2 className={`mb-1 text-[15px] font-semibold ${AXIS_TEXT[along]}`}>Change along {along}</h2>
+      <h2 className={`mb-1 text-[15px] font-semibold ${AXIS_TEXT[along]}`}>Change along {along} at ({point.x}, {point.y})</h2>
       <div className="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <span>Change in <Vy /> over one step</span><b className="font-mono text-base" data-step>{formatValue(moved - here)}</b>
+        <table className="w-full" data-steps>
+          <thead className={`text-xs ${GREY}`}>
+            <tr>
+              <th className="pb-1 text-left font-normal">Step size</th>
+              <th className="whitespace-nowrap pb-1 pl-2 text-right font-normal">Change in <Vy /></th>
+              <th className="whitespace-nowrap pb-1 pl-2 text-right font-normal">Change ÷ step</th>
+            </tr>
+          </thead>
+          <tbody>
+            {STEPS.map((size) => {
+              const change = movedFrom(size) - here;
+              const isNow = size === step;
+              return (
+                <tr key={size} className="border-t border-gray-200 dark:border-gray-700">
+                  <td className="py-1">
+                    <button
+                      type="button"
+                      aria-pressed={isNow}
+                      onClick={(e) => {
+                        onStep(size);
+                        // Brings the next row into view too, so the numbers can be compared
+                        e.currentTarget.closest('tr')?.nextElementSibling?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                      }}
+                      className={`min-h-[34px] w-14 touch-manipulation rounded-lg border font-mono ${isNow ? 'border-blue-600 bg-blue-600 text-white' : 'border-blue-600 text-blue-700 dark:text-blue-400'}`}
+                    >
+                      {size}
+                    </button>
+                  </td>
+                  {triedSteps.includes(size)
+                    ? <><td className={cell}>{formatValue(change)}</td><td className={cell}>{formatValue(change / size)}</td></>
+                    : <td colSpan={2} className={`py-1 pl-2 text-right text-xs ${GREY}`}>Try this step</td>}
+                </tr>
+              );
+            })}
+            <tr className="border-t-2 border-gray-300 dark:border-gray-600">
+              <td colSpan={2} className="py-1">
+                Exactly at the point, <Rate of={<Vy />} along={along} />
+                <span className={`block text-xs ${GREY}`}>{along}/√(x² + y²) = {point[along]}/{formatValue(here)}</span>
+              </td>
+              <td className={`${cell} text-base font-bold`} data-exact>{formatValue(point[along] / here)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div className={`mt-1 flex flex-wrap items-center gap-x-1.5 text-xs ${GREY}`}>
+          Step {step}: <Swatch color="purple" />moved {formatValue(movedFrom(step))} − <Swatch color="blue" />here {formatValue(here)}
         </div>
-        <div className={`flex flex-wrap items-center gap-x-1.5 text-xs ${GREY}`}>
-          <Swatch color="purple" />moved {formatValue(moved)} − <Swatch color="blue" />here {formatValue(here)}
-        </div>
-        <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-gray-200 dark:border-gray-700 pt-2">
-          <span>Derivative at the point, <Rate of={<Vy />} along={along} /></span><b className="font-mono text-base" data-exact>{formatValue(exact)}</b>
-        </div>
-        <div className={`text-xs ${GREY}`}>{along}/√(x² + y²) = {point[along]}/{formatValue(here)}</div>
       </div>
       <div className="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
         <div className="flex items-baseline justify-between gap-2">
@@ -51,30 +95,37 @@ const DerivativeResult = ({ point, along }: { point: Point; along: Axis }) => {
   );
 };
 
-const Explanation = ({ point, along }: { point: Point; along: Axis }) => (
-  <div className={`mt-3 space-y-2 ${GREY}`}>
-    <p>
-      You brought the vector from ({stepFrom(point, along).x}, {stepFrom(point, along).y}) to your point ({point.x}, {point.y}) and
-      subtracted the one that was already there.
-    </p>
-    {/* Along a line through the centre, outwards or inwards, the change is steady */}
-    {point[along === 'x' ? 'y' : 'x'] !== 0 && (
+const Explanation = ({ point, along, step }: { point: Point; along: Axis; step: number }) => {
+  const from = stepFrom(point, along, step);
+  // Along a line through the centre the change is steady
+  const isSteady = point[along === 'x' ? 'y' : 'x'] === 0;
+  return (
+    <div className={`mt-3 space-y-2 ${GREY}`}>
       <p>
-        The derivative is how fast <Vy /> changes exactly at your point. The change isn't perfectly steady, so over a whole step it
-        comes out different.
+        The vector from ({short(from.x)}, {short(from.y)}) was brought to your point ({point.x}, {point.y}), and the one already there
+        was subtracted. Dividing by the step gives the change per unit.
       </p>
-    )}
-  </div>
-);
+      <p>
+        {isSteady
+          ? <>Here <Vy /> changes steadily, so every step size gives the exact derivative.</>
+          : <>The smaller the step, the closer this gets to the derivative: how fast <Vy /> changes exactly at your point.</>}
+      </p>
+    </div>
+  );
+};
 
-const PlotKey = ({ point, moved, dragging }: { point: Point | null; moved: Axis | null; dragging: Axis | null }) => {
-  const glows = (along: Axis) => point !== null && !moved && dragging !== along;
+const PlotKey = ({ point, moved, step, dragging }: { point: Point | null; moved: Axis | null; step: number; dragging: Axis | null }) => {
+  const source = (along: Axis): KeyRow => [
+    point !== null && (moved ? moved === along : dragging !== along),
+    AXIS_COLORS[along],
+    moved ? <>The vector at {along} + {step}, where the moved one came from</> : <>The vector at {along} + 1: drag it to your point</>,
+  ];
   const rows: KeyRow[] = [
     [true, FIELD_COLOR, <>The field's vector at each point</>],
     [point !== null, 'dot-yellow', <>Your point</>],
     [point !== null, 'blue', <>The vector at your point. All of it is <Vy />, because <Vx /> = 0</>],
-    [glows('x'), AXIS_COLORS.x, <>The vector at x + 1: drag it to your point</>],
-    [glows('y'), AXIS_COLORS.y, <>The vector at y + 1: drag it to your point</>],
+    source('x'),
+    source('y'),
     [dragging !== null || moved !== null, 'purple', dragging ? <>The vector you are moving</> : <>The vector you moved to your point</>],
   ];
   return <KeyList rows={rows} />;
@@ -98,6 +149,8 @@ export function CartesianPage({ isPhone, night, setNight }: PageProps) {
   const [scale, setScale] = useState(USUAL_SCALE);
   const [point, setPoint] = useState<Point | null>(null);
   const [moved, setMoved] = useState<Axis | null>(null);
+  const [step, setStep] = useState(1);
+  const [triedSteps, setTriedSteps] = useState([1]);
   const [dragging, setDragging] = useState<Axis | null>(null);
   const [tab, setTab] = useState<Tab>('result');
   const controls = useRef<ViewControls | null>(null);
@@ -108,6 +161,18 @@ export function CartesianPage({ isPhone, night, setNight }: PageProps) {
     setPoint(next);
     setMoved(null);
     setTab('result');
+  };
+
+  // A finished drag starts with a step of 1, the distance it was dragged
+  const finishDrag = (along: Axis) => {
+    setMoved(along);
+    setStep(1);
+    setTriedSteps([1]);
+    setTab('result');
+  };
+  const changeStep = (next: number) => {
+    setStep(next);
+    setTriedSteps((tried) => [...tried, next]);
   };
 
   const sliders: Slider[] = [
@@ -124,11 +189,12 @@ export function CartesianPage({ isPhone, night, setNight }: PageProps) {
       scale={scale}
       point={point}
       moved={moved}
+      step={step}
       night={night}
       controls={controls}
       onSelect={select}
       onDrag={setDragging}
-      onMoved={(along) => { setMoved(along); setTab('result'); }}
+      onMoved={finishDrag}
       className={isPhone
         ? 'h-[min(100vw,54dvh)] w-full shrink-0 border-b border-gray-200 dark:border-gray-700 landscape:h-full landscape:w-1/2 landscape:border-b-0 landscape:border-r'
         : 'h-[min(850px,85vh)] w-full cursor-pointer rounded border border-gray-200'}
@@ -138,8 +204,8 @@ export function CartesianPage({ isPhone, night, setNight }: PageProps) {
 
   const result = point ? (
     <>
-      <p className={`mb-2 font-mono text-xs ${GREY}`}>Point: x = {point.x}, y = {point.y}</p>
-      {moved ? <DerivativeResult point={point} along={moved} /> : (
+      {!moved && <p className={`mb-2 font-mono text-xs ${GREY}`}>Point: x = {point.x}, y = {point.y}</p>}
+      {moved ? <DerivativeResult point={point} along={moved} step={step} triedSteps={triedSteps} onStep={changeStep} /> : (
         <>
           <Hint>
             Drag a glowing vector to your point: <b className={AXIS_TEXT.x}>orange</b> for the change along x,{' '}
@@ -159,7 +225,7 @@ export function CartesianPage({ isPhone, night, setNight }: PageProps) {
         {moved && <PlainButton onClick={() => setMoved(null)}>Drag again</PlainButton>}
         <PlainButton onClick={() => select(null)}>Clear</PlainButton>
       </div>
-      {moved && <Explanation point={point} along={moved} />}
+      {moved && <Explanation point={point} along={moved} step={step} />}
     </>
   ) : (
     <>
@@ -167,7 +233,7 @@ export function CartesianPage({ isPhone, night, setNight }: PageProps) {
       <p className={GREY}>{isPhone ? 'Move the plot with one finger and zoom with two.' : 'Drag the plot to move it.'}</p>
     </>
   );
-  const keyList = <PlotKey point={point} moved={moved} dragging={dragging} />;
+  const keyList = <PlotKey point={point} moved={moved} step={step} dragging={dragging} />;
 
   if (isPhone) {
     return (
