@@ -447,8 +447,8 @@ export default function App() {
         'y: %{y:.2f}<br>' +
         'Physical Magnitude: %{marker.color:.2f}<br>' +
         'V<sup>r</sup>: %{customdata[2]:.2f}<br>' +
-        'V<sup>&theta;</sup>: %{customdata[3]:.2f}<br>' +
-        'V<sup>&theta;</sup> &times; r: %{customdata[4]:.2f}<extra></extra>',
+        'V<sup>θ</sup>: %{customdata[3]:.2f}<br>' +
+        'V<sup>θ</sup> &times; r: %{customdata[4]:.2f}<extra></extra>',
       customdata: R.map((r, i) => {
         const thetaRad = Theta[i];
         const Vr = r * Math.sin(thetaRad);
@@ -979,7 +979,7 @@ export default function App() {
     const layout: Partial<Plotly.Layout> = {
       title: {
         text:
-          'Vector Field on Parametric Grid: V<sup>r</sup> = r sin(&theta;), V<sup>&theta;</sup> = cos(&theta;)<br><sub>Gray dotted: Cartesian grid | Red/Blue solid: Parameter curves</sub>',
+          'Vector Field on Parametric Grid: V<sup>r</sup> = r sin(θ), V<sup>θ</sup> = cos(θ)<br><sub>Gray dotted: Cartesian grid | Red/Blue solid: Parameter curves</sub>',
         font: { size: 18 },
       },
       xaxis: {
@@ -1038,7 +1038,6 @@ export default function App() {
       if (p.curveNumber === vectorTraceIndex) {
         // Check if this is a click on the already selected point (enlarged yellow dot)
         if (selectedIndex !== null && p.pointIndex === selectedIndex) {
-          console.log('Click on already selected point (enlarged yellow dot) - completely disabled, doing nothing');
           // Force disable any active drag system
           dragRef.current = { active: false, component: null, line: null, r0: 0, theta0Rad: 0, currentR: 0, currentThetaRad: 0, overlayAdded: false };
           // Do absolutely nothing - no drag, no selection change, no behavior at all
@@ -1072,9 +1071,7 @@ export default function App() {
 
       // Check if clicked on yellow dot (base point) - completely disable it
       const yellowDotIdx = data.findIndex((t: any) => t.name === '__yellow_base_dot__');
-      console.log('Yellow dot check - curveNumber:', p.curveNumber, 'yellowDotIdx:', yellowDotIdx, 'data length:', data.length);
       if (p.curveNumber === yellowDotIdx) {
-        console.log('Yellow dot click detected - enabling special drag mode');
         // Enable special drag mode where dropping at any dot will select that dot
         if (selectedIndex !== null) {
           const grid = gridRef.current;
@@ -1226,20 +1223,17 @@ export default function App() {
       (gdEl as HTMLElement).style.cursor = near ? 'pointer' : '';
     };
     const onGdMouseDown = (ev: MouseEvent) => {
-      console.log('Mouse down event triggered');
       const endpoints = getSelectedComponentEndpoints?.();
-      if (!endpoints) { console.log('No endpoints available'); return; }
+      if (!endpoints) return;
       const redPx = getPixelFromXY?.(endpoints.red.x, endpoints.red.y);
       const bluePx = getPixelFromXY?.(endpoints.blue.x, endpoints.blue.y);
       // Calculate black endpoint exactly like in the vector rendering: base + (U, V) * scale
       const grid = gridRef.current;
-      if (!grid) { console.log('No grid available'); return; }
+      if (!grid) return;
       const blackX = X[selectedIndex!] + U[selectedIndex!] * scale;
       const blackY = Y[selectedIndex!] + V[selectedIndex!] * scale;
       const blackPx = getPixelFromXY?.(blackX, blackY);
-      console.log('Pixel calculations - redPx:', redPx, 'bluePx:', bluePx, 'blackPx:', blackPx);
-      console.log('Black endpoint coordinates:', blackX, blackY);
-      if (!redPx || !bluePx || !blackPx) { console.log('Missing pixel data'); return; }
+      if (!redPx || !bluePx || !blackPx) return;
       const rect = (gdEl as HTMLElement).getBoundingClientRect();
       const mx = ev.clientX - rect.left;
       const my = ev.clientY - rect.top;
@@ -1252,25 +1246,20 @@ export default function App() {
       const basePx = getPixelFromXY?.(endpoints.base.x, endpoints.base.y);
       const nearBase = basePx ? d(mx, my, basePx.px, basePx.py) <= 30 : false;
       
-      console.log('Click detection - nearRed:', nearRed, 'nearBlue:', nearBlue, 'nearBlack:', nearBlack, 'nearBase:', nearBase);
-      console.log('Distances - red:', d(mx, my, redPx.px, redPx.py), 'blue:', d(mx, my, bluePx.px, bluePx.py), 'black:', d(mx, my, blackPx.px, blackPx.py), 'base:', basePx ? d(mx, my, basePx.px, basePx.py) : 'N/A');
       if (!nearRed && !nearBlue && !nearBlack && !nearBase) return;
       
       // DISABLED: Yellow dot (base) and black vector head dragging
       // Only allow red/blue component dragging, not black vector head or yellow dot dragging
       if (nearBlack) {
-        console.log('Black vector head dragging disabled');
         return;
       }
       if (nearBase) {
-        console.log('Yellow dot (base) dragging disabled in onGdMouseDown - handled by onClick instead');
         // Don't handle yellow dot in mousedown - let onClick handle it
         return;
       }
       
       ev.preventDefault();
       const comp = nearRed ? 'red' : 'blue';
-      console.log('Starting drag with component:', comp);
       const r0 = R[selectedIndex!];
       const theta0Rad = Theta[selectedIndex!];
       dragRef.current = { active: true, component: comp, line: null, r0, theta0Rad, currentR: r0, currentThetaRad: theta0Rad, overlayAdded: false };
@@ -1851,7 +1840,6 @@ export default function App() {
 
     const onMouseMove = (e: MouseEvent) => {
       if (!dragRef.current.active || selectedIndex === null) return;
-      console.log('onMouseMove called - dragRef.active:', dragRef.current.active, 'selectedIndex:', selectedIndex);
       pendingDragClientRef.current = { clientX: e.clientX, clientY: e.clientY };
       if (rafDragIdRef.current == null) {
         rafDragIdRef.current = requestAnimationFrame(() => {
@@ -1865,7 +1853,6 @@ export default function App() {
     };
 
     const onMouseUp = () => {
-      console.log('Mouse up called, active:', dragRef.current.active, 'selectedIndex:', selectedIndex);
       if (!dragRef.current.active || selectedIndex === null) return;
       // Flush any pending move to get final position before snapping
       if (rafDragIdRef.current != null) {
@@ -1949,7 +1936,6 @@ export default function App() {
 
       // Special handling for yellow dot mode - select the target dot
       if (dragRef.current.specialYellowDotMode && bestIdx !== -1) {
-        console.log('Yellow dot mode: selecting target dot', bestIdx);
         setSelectedIndex(bestIdx);
         // Clear any existing preserved copies to show only red/blue vectors
         setPreservedCopies([]);
@@ -1992,7 +1978,6 @@ export default function App() {
           y: baseY + VthetaDropped * ety * scale 
         };
         
-        console.log('Creating preserved copy at:', base, 'purpleEnd:', purpleEnd);
         const isThetaDrag = dragRef.current.glowFixedR !== undefined && dragRef.current.glowThetaMinRad !== undefined;
         setPreservedCopies((prev) => [...prev, { base, purpleEnd, cyanEnd, magentaEnd, mode: isThetaDrag ? 'theta' : 'r' }]);
       }
