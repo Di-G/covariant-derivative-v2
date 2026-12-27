@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Equal, Info, Minus, Moon, Plus, RotateCcw, SlidersHorizontal, Sun } from 'lucide-react';
 import { formatThetaPi } from '../format';
+import { DragHint } from '../DragHint';
 import { GLOW_COLORS } from '../glowArrow';
 import { NIGHT_COLORS, NightContext } from './night';
 import type { GlowKind } from './TouchPlot';
@@ -43,8 +44,6 @@ const NIGHT_VARIABLES = Object.fromEntries(
 const Swatch = ({ color }: { color: string }) => (
   <span aria-hidden className="inline-block h-[3px] w-5 shrink-0 rounded" style={{ background: `var(--night-${color.replace('#', '')}, ${color})` }} />
 );
-const Orange = () => <b className="text-orange-700 dark:text-orange-400">orange</b>;
-const Green = () => <b className="text-green-700 dark:text-green-400">green</b>;
 const PlainButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
   <button type="button" onClick={onClick} className="min-h-[40px] flex-1 touch-manipulation rounded-lg border border-gray-300 dark:border-gray-600 px-3 text-sm">
     {children}
@@ -88,9 +87,7 @@ const Selected = ({ info, isOuter }: { info: SelectedInfo; isOuter: boolean }) =
   return (
     <>
       <p className="mb-2 rounded-lg bg-blue-50 dark:bg-blue-950 px-3 py-2">
-        {isOuter
-          ? <>Drag the <Green /> glowing vector to your point for ∇<sub>θ</sub>. For ∇<sub>r</sub>, pick a point on an inner circle.</>
-          : <>Drag a glowing vector to your point: <Orange /> for ∇<sub>r</sub>, <Green /> for ∇<sub>θ</sub>.</>}
+        <DragHint isOuter={isOuter} />
       </p>
       <ComponentRow color="red" name={<>Radial component <Vr /></>} value={info.Vr.toFixed(3)} />
       <ComponentRow color="blue" name={<>Tangential component <Vtheta /></>} value={info.Vtheta.toFixed(3)} />

@@ -3,6 +3,7 @@ import Plotly from 'plotly.js-basic-dist-min';
 import { formatThetaPi } from './format';
 import { PhoneApp } from './phone/PhoneApp';
 import { TouchPlot, type GlowKind, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';
+import { DragHint } from './DragHint';
 import { GLOW_COLORS, buildArrow, placeArrow } from './glowArrow';
 import { useIsPhone } from './phone/useIsPhone';
 import { NIGHT_BACKGROUND, NIGHT_COLORS, paintForNight, useNight } from './phone/night';
@@ -2046,10 +2047,18 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           </div>
 
           <div className="flex items-center gap-3 text-sm text-gray-700">
-            <span className="w-40 font-medium">Interaction:</span>
-            <span>Click a point to inspect.</span>
+            <span className="w-40 shrink-0 font-medium">Interaction:</span>
+            <span className="grid items-center">
+              {/* Keeps room for the longest hint, so the plot doesn't move when the hint changes */}
+              <span aria-hidden className="invisible col-start-1 row-start-1 px-2 py-0.5"><DragHint isOuter /></span>
+              <span className="col-start-1 row-start-1 justify-self-start rounded bg-blue-50 px-2 py-0.5 text-gray-800" data-hint>
+                {!selectedInfo ? 'Click a point on the plot to start.'
+                  : diffInfo ? 'Click another point to try again.'
+                  : <DragHint isOuter={selectedInfo.r === maxRadius} />}
+              </span>
+            </span>
             <button
-              className="ml-auto px-3 py-1 rounded border bg-white border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 active:ring-2 active:ring-blue-500"
+              className="ml-auto shrink-0 px-3 py-1 rounded border bg-white border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 active:ring-2 active:ring-blue-500"
               onClick={() => { 
                 setSelectedIndex(null); 
                 setPreservedCopies([]); 
@@ -2060,7 +2069,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
               Clear Copies
             </button>
             <button
-              className="px-3 py-1 rounded border bg-white border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 active:ring-2 active:ring-blue-500"
+              className="shrink-0 px-3 py-1 rounded border bg-white border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 active:ring-2 active:ring-blue-500"
               onClick={() => { setPreservedSelections([]); }}
             >
               Clear Red/Blue
