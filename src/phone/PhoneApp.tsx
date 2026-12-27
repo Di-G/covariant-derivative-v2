@@ -63,9 +63,6 @@ const Selected = ({ info, isOuter }: { info: SelectedInfo; isOuter: boolean }) =
         ? <>Drag the <b>grey</b> glowing vector to your point for ∇<sub>θ</sub>. For ∇<sub>r</sub>, pick a point on an inner circle.</>
         : <>Drag a glowing vector to your point: <b>black</b> for ∇<sub>r</sub>, <b>grey</b> for ∇<sub>θ</sub>.</>}
     </p>
-    <p className="mb-2 px-3 text-gray-600">
-      Or drag the <b className="text-red-600">red</b> or <b className="text-blue-600">blue</b> arrow to carry this point's vector to another point.
-    </p>
     <ComponentRow color="red" name={<>Radial component <Vr /></>} value={info.Vr.toFixed(3)} />
     <ComponentRow color="blue" name={<>Tangential component <Vtheta /></>} value={info.Vtheta.toFixed(3)} />
     <ComponentRow color="transparent" name={<>Tangential length |<Vtheta />|·r</>} value={info.physical.toFixed(3)} />
@@ -91,12 +88,6 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
   return (
     <>
       <h2 className="mb-1 text-[15px] font-semibold text-orange-700">Covariant derivative along {along}</h2>
-      {rows.some((row) => !row.matches) && (
-        <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2">
-          The numbers differ from the formula because this vector didn't come from the next circle out. ∇<sub>r</sub> compares
-          with the vector at r + 1.
-        </p>
-      )}
       {rows.map((row, i) => (
         <div key={i} className="mb-2 rounded-lg border border-gray-200 px-3 py-2">
           <div className="flex items-baseline justify-between text-base">

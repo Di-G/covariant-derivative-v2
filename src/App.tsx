@@ -91,7 +91,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
   // Drag state
   const dragRef = useRef<{
     active: boolean;
-    component: 'red' | 'blue' | 'black' | null;
+    component: 'black' | null;
     line: 'radial' | 'circle' | null;
     r0: number; // initial
     theta0Rad: number; // initial
@@ -574,8 +574,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         arrowwidth: 3,
         arrowcolor: 'red',
         opacity: 0.9,
-        captureevents: true,
-        // mark as draggable component
+        captureevents: false,
         name: 'component:red',
       });
       annotations.push({
@@ -590,7 +589,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         arrowwidth: 3,
         arrowcolor: 'blue',
         opacity: 0.9,
-        captureevents: true,
+        captureevents: false,
         name: 'component:blue',
       });
       // Do not draw the resultant (purple) arrow; the existing black vector already represents it
@@ -711,30 +710,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         hoverinfo: 'skip',
         name: '__theta_instant_dot__',
       });
-
-      // Invisible (very low opacity) hitboxes along component arrows to capture hover/click reliably
-      data.push(
-        {
-          type: 'scatter',
-          mode: 'markers',
-          x: [x + (redEndX - x) * 0.5, redEndX],
-          y: [y + (redEndY - y) * 0.5, redEndY],
-          marker: { size: 26, color: 'rgba(255,0,0,0.01)', line: { width: 0 } },
-          name: '__component_red__',
-          showlegend: false,
-          hoverinfo: 'skip',
-        },
-        {
-          type: 'scatter',
-          mode: 'markers',
-          x: [x + (blueEndX - x) * 0.5, blueEndX],
-          y: [y + (blueEndY - y) * 0.5, blueEndY],
-          marker: { size: 26, color: 'rgba(0,0,255,0.01)', line: { width: 0 } },
-          name: '__component_blue__',
-          showlegend: false,
-          hoverinfo: 'skip',
-        }
-      );
     }
 
     // Render preserved red/blue decompositions for previous selections
@@ -1116,176 +1091,17 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         return;
       }
 
-      // Hitboxes for component endpoints
-      const redHitIdx = data.findIndex((t) => t.name === '__component_red__');
-      const blueHitIdx = data.findIndex((t) => t.name === '__component_blue__');
-      if (p.curveNumber === redHitIdx && selectedIndex !== null) {
-        const r0 = R[selectedIndex];
-        const theta0Rad = Theta[selectedIndex];
-        dragRef.current = { active: true, component: 'red', line: null, r0, theta0Rad, currentR: r0, currentThetaRad: theta0Rad, overlayAdded: false };
-        const bx = r0 * Math.cos(theta0Rad);
-        const by = r0 * Math.sin(theta0Rad);
-        updateDragOverlay(bx, by);
-        // Ensure black vector is available for live overlay
-        dragRef.current.blackVec = { dx: U[selectedIndex], dy: V[selectedIndex] };
-        // Show initial DOM overlay exactly at pick location
-        ensureDomDragOverlay();
-        const purpleEndX = bx + dragRef.current.blackVec.dx * scale;
-        const purpleEndY = by + dragRef.current.blackVec.dy * scale;
-        updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
-        return;
-      }
-      if (p.curveNumber === blueHitIdx && selectedIndex !== null) {
-        const r0 = R[selectedIndex];
-        const theta0Rad = Theta[selectedIndex];
-        dragRef.current = { active: true, component: 'blue', line: null, r0, theta0Rad, currentR: r0, currentThetaRad: theta0Rad, overlayAdded: false };
-        const bx = r0 * Math.cos(theta0Rad);
-        const by = r0 * Math.sin(theta0Rad);
-        updateDragOverlay(bx, by);
-        dragRef.current.blackVec = { dx: U[selectedIndex], dy: V[selectedIndex] };
-        ensureDomDragOverlay();
-        const purpleEndX = bx + dragRef.current.blackVec.dx * scale;
-        const purpleEndY = by + dragRef.current.blackVec.dy * scale;
-        updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
-        return;
-      }
     };
     plotDiv.on('plotly_click', onClick);
 
-    // Annotation click to initiate drag on components
-    const onClickAnnotation = (ev: { annotation?: PlotAnnotation }) => {
-      if (selectedIndex === null) return;
-      const ann = ev?.annotation;
-      if (!ann) return;
-      // Only start drag for our component arrows: captureevents=true and arrowcolor red/blue
-      const arrowColor = ann.arrowcolor as string | undefined;
-      const capture = ann.captureevents === true;
-      if (!capture) return;
-      if (arrowColor !== 'red' && arrowColor !== 'blue') return;
-      const comp = arrowColor as 'red' | 'blue';
-      const r0 = R[selectedIndex];
-      const theta0Rad = Theta[selectedIndex];
-      // Start with no constraint; hysteresis will choose nearest line dynamically (same as yellow dot)
-      dragRef.current = { active: true, component: comp, line: null, r0, theta0Rad, currentR: r0, currentThetaRad: theta0Rad, overlayAdded: false };
-      // show drag marker at the base (same as yellow dot behavior)
-      const bx = r0 * Math.cos(theta0Rad);
-      const by = r0 * Math.sin(theta0Rad);
-      updateDragOverlay(bx, by);
-      // Capture original component vectors for preserved copies
-      const Vr = r0 * Math.sin(theta0Rad);
-      const Vtheta = Math.cos(theta0Rad);
-      const VtPhys = Vtheta * r0;
-      const erx = Math.cos(theta0Rad), ery = Math.sin(theta0Rad);
-      const etx = -Math.sin(theta0Rad), ety = Math.cos(theta0Rad);
-      const redVec = { dx: Vr * erx, dy: Vr * ery };
-      const blueVec = { dx: VtPhys * etx, dy: VtPhys * ety };
-      // Compute black as sum for live overlay
-      dragRef.current.blackVec = { dx: redVec.dx + blueVec.dx, dy: redVec.dy + blueVec.dy };
-      // Show initial DOM overlay at pick location
-      ensureDomDragOverlay();
-      const purpleEndX = bx + dragRef.current.blackVec.dx * scale;
-      const purpleEndY = by + dragRef.current.blackVec.dy * scale;
-      updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
-    };
-    plotDiv.on('plotly_clickannotation', onClickAnnotation);
-    // Some Plotly builds use a slightly different event name; attach both
-    plotDiv.on('plotly_annotationclick', onClickAnnotation);
-
-    // Fallback DOM-based hover and click detection for component arrows
+    // Show a hand over the selected point, the one that can be clicked again
     const onGdMouseMove = (ev: MouseEvent) => {
-      // Fallback: geometric proximity to component endpoints
-      const endpoints = getSelectedComponentEndpoints?.();
-      if (!endpoints) { plotDiv.style.cursor = ''; return; }
-      const redPx = getPixelFromXY?.(endpoints.red.x, endpoints.red.y);
-      const bluePx = getPixelFromXY?.(endpoints.blue.x, endpoints.blue.y);
-      if (!redPx || !bluePx) { plotDiv.style.cursor = ''; return; }
+      const basePx = selectedIndex === null ? null : getPixelFromXY(X[selectedIndex], Y[selectedIndex]);
       const rect = plotDiv.getBoundingClientRect();
-      const mx = ev.clientX - rect.left;
-      const my = ev.clientY - rect.top;
-      const d = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
-      // Calculate black endpoint exactly like in the vector rendering: base + (U, V) * scale
-      const grid = gridRef.current;
-      if (!grid) { plotDiv.style.cursor = ''; return; }
-      const blackX = X[selectedIndex!] + U[selectedIndex!] * scale;
-      const blackY = Y[selectedIndex!] + V[selectedIndex!] * scale;
-      const blackPx = getPixelFromXY?.(blackX, blackY);
-      const basePx = getPixelFromXY?.(endpoints.base.x, endpoints.base.y);
-      const near = d(mx, my, redPx.px, redPx.py) <= 30 || d(mx, my, bluePx.px, bluePx.py) <= 30 || (blackPx && d(mx, my, blackPx.px, blackPx.py) <= 30) || (basePx && d(mx, my, basePx.px, basePx.py) <= 30);
+      const near = basePx && Math.hypot(ev.clientX - rect.left - basePx.px, ev.clientY - rect.top - basePx.py) <= 30;
       plotDiv.style.cursor = near ? 'pointer' : '';
     };
-    const onGdMouseDown = (ev: MouseEvent) => {
-      const endpoints = getSelectedComponentEndpoints?.();
-      if (!endpoints) return;
-      const redPx = getPixelFromXY?.(endpoints.red.x, endpoints.red.y);
-      const bluePx = getPixelFromXY?.(endpoints.blue.x, endpoints.blue.y);
-      // Calculate black endpoint exactly like in the vector rendering: base + (U, V) * scale
-      const grid = gridRef.current;
-      if (!grid) return;
-      const blackX = X[selectedIndex!] + U[selectedIndex!] * scale;
-      const blackY = Y[selectedIndex!] + V[selectedIndex!] * scale;
-      const blackPx = getPixelFromXY?.(blackX, blackY);
-      if (!redPx || !bluePx || !blackPx) return;
-      const rect = plotDiv.getBoundingClientRect();
-      const mx = ev.clientX - rect.left;
-      const my = ev.clientY - rect.top;
-      const d = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
-      const nearRed = d(mx, my, redPx.px, redPx.py) <= 30;
-      const nearBlue = d(mx, my, bluePx.px, bluePx.py) <= 30;
-      const nearBlack = d(mx, my, blackPx.px, blackPx.py) <= 30;
-      
-      // Check for proximity to base point (yellow dot)
-      const basePx = getPixelFromXY?.(endpoints.base.x, endpoints.base.y);
-      const nearBase = basePx ? d(mx, my, basePx.px, basePx.py) <= 30 : false;
-      
-      if (!nearRed && !nearBlue && !nearBlack && !nearBase) return;
-      
-      // DISABLED: Yellow dot (base) and black vector head dragging
-      // Only allow red/blue component dragging, not black vector head or yellow dot dragging
-      if (nearBlack) {
-        return;
-      }
-      if (nearBase) {
-        // Don't handle yellow dot in mousedown - let onClick handle it
-        return;
-      }
-      
-      ev.preventDefault();
-      startComponentDrag(nearRed ? 'red' : 'blue');
-    };
-    // Picks up the selected point's vector by its red or blue arrow
-    const startComponentDrag = (comp: 'red' | 'blue') => {
-      const endpoints = getSelectedComponentEndpoints();
-      if (!endpoints) return;
-      const r0 = R[selectedIndex!];
-      const theta0Rad = Theta[selectedIndex!];
-      dragRef.current = { active: true, component: comp, line: null, r0, theta0Rad, currentR: r0, currentThetaRad: theta0Rad, overlayAdded: false };
-      updateDragOverlay(endpoints.base.x, endpoints.base.y);
-      // Temporarily disable pan during drag to avoid interference
-      if (panEnabled && plotRef.current) {
-        panWasEnabledDuringDragRef.current = true;
-        Plotly.relayout(plotRef.current, { dragmode: false });
-      } else {
-        panWasEnabledDuringDragRef.current = false;
-      }
-      // Capture original black vector for preserved copies
-      const Vr = r0 * Math.sin(theta0Rad);
-      const Vtheta = Math.cos(theta0Rad);
-      const VtPhys = Vtheta * r0;
-      const erx = Math.cos(theta0Rad), ery = Math.sin(theta0Rad);
-      const etx = -Math.sin(theta0Rad), ety = Math.cos(theta0Rad);
-      const redVec = { dx: Vr * erx, dy: Vr * ery };
-      const blueVec = { dx: VtPhys * etx, dy: VtPhys * ety };
-      // Black vector is the sum of red and blue components
-      dragRef.current.blackVec = { 
-        dx: redVec.dx + blueVec.dx, 
-        dy: redVec.dy + blueVec.dy 
-      };
-      // Show initial DOM overlay exactly at the base pick location
-      ensureDomDragOverlay();
-      updateDomDragOverlay(endpoints.base.x, endpoints.base.y, endpoints.base.x + dragRef.current.blackVec.dx * scale, endpoints.base.y + dragRef.current.blackVec.dy * scale);
-    };
     plotDiv.addEventListener('mousemove', onGdMouseMove, true);
-    plotDiv.addEventListener('mousedown', onGdMouseDown, true);
 
     const getXYFromClient = (clientX: number, clientY: number): { x: number; y: number } | null => {
       const gd = plotRef.current;
@@ -1302,7 +1118,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const y = y0 + ((yax._length - (py - yax._offset)) / yax._length) * (y1 - y0);
       return { x, y };
     };
-    // Helpers to map data to pixel and compute current component endpoints
+    // Map data to pixel
     const getPixelFromXY = (x: number, y: number): { px: number; py: number } | null => {
       const gd = plotRef.current;
       if (!gd || !gd._fullLayout) return null;
@@ -1313,28 +1129,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const py = yax.l2p(y) + yax._offset;
       return { px, py };
     };
-    const getSelectedComponentEndpoints = (): { base: { x: number; y: number }; red: { x: number; y: number }; blue: { x: number; y: number } } | null => {
-      if (selectedIndex === null) return null;
-      const grid = gridRef.current; if (!grid) return null;
-      const { X, Y, R, ThetaRad } = grid;
-      const x = X[selectedIndex];
-      const y = Y[selectedIndex];
-      const r = R[selectedIndex];
-      const theta = ThetaRad[selectedIndex];
-      const Vr = r * Math.sin(theta);
-      const Vtheta = Math.cos(theta);
-      const VthetaPhysical = Vtheta * r;
-      const erx = Math.cos(theta);
-      const ery = Math.sin(theta);
-      const etx = -Math.sin(theta);
-      const ety = Math.cos(theta);
-      const redEndX = x + Vr * erx * scale;
-      const redEndY = y + Vr * ery * scale;
-      const blueEndX = x + VthetaPhysical * etx * scale;
-      const blueEndY = y + VthetaPhysical * ety * scale;
-      return { base: { x, y }, red: { x: redEndX, y: redEndY }, blue: { x: blueEndX, y: blueEndY } };
-    };
-
     const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 
     const updateDragOverlay = (x: number, y: number) => {
@@ -1833,19 +1627,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         dragRef.current.currentR = rUse;
         dragRef.current.currentThetaRad = ang;
       }
-      if (isPhone) {
-        // Settle visibly on a nearby point, since the finger hides where the vector is
-        let near = -1; let nearest = PHONE_SNAP;
-        for (let i = 0; i < grid.X.length; i++) {
-          const distance = Math.hypot(grid.X[i] - nx, grid.Y[i] - ny);
-          if (distance < nearest) { nearest = distance; near = i; }
-        }
-        if (near !== -1) {
-          nx = grid.X[near]; ny = grid.Y[near];
-          dragRef.current.currentR = grid.R[near];
-          dragRef.current.currentThetaRad = grid.ThetaRad[near];
-        }
-      }
       // Ensure DOM overlay (but do not spam Plotly restyles during drag)
       ensureDomDragOverlay();
       const purpleEndX = nx + dragRef.current.blackVec!.dx * scale;
@@ -1960,9 +1741,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       } else {
         // Only persist preserved copies if a glow drop landed exactly at the original selected dot
         // Skip preserved copy creation for special yellow dot mode - we just want to select the target dot
-        // On phones, putting the vector back on its own point changes nothing
-        const putBack = isPhone && !isGlowDrag && bestIdx === selectedIndex;
-        if (dragRef.current.blackVec && (!isGlowDrag || droppedAtBase) && !putBack) {
+        if (dragRef.current.blackVec && droppedAtBase) {
         const baseX = bestIdx !== -1 ? X[bestIdx] : tx;
         const baseY = bestIdx !== -1 ? Y[bestIdx] : ty;
         const base = { x: baseX, y: baseY };
@@ -2003,7 +1782,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       
       dragRef.current.active = false;
       dragRef.current.line = null;
-      if (!isGlowDrag && !dragRef.current.specialYellowDotMode && bestIdx !== -1) setSelectedIndex(bestIdx);
       // For glow drags: only if dropped at base do we remove/suppress overlays; otherwise keep them
       if (isGlowDrag) {
         if (droppedAtBase) {
@@ -2154,11 +1932,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
 
     if (isPhone) {
       touchApiRef.current = {
-        arrows: () => {
-          const ends = getSelectedComponentEndpoints();
-          if (!ends) return [];
-          return (['red', 'blue'] as const).map((kind) => ({ kind, base: toScreen(ends.base), tip: toScreen(ends[kind]) }));
-        },
         glows: () => getGlows().map(({ kind, base, tip }) => ({ kind, base: toScreen(base), tip: toScreen(tip) })),
         pointNear: (at, reach) => {
           let nearest: number | null = null;
@@ -2171,10 +1944,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           return nearest;
         },
         selectPoint: (index) => { if (index !== selectedIndex) selectPoint(index); },
-        startDrag: (kind) => {
-          if (kind === 'red' || kind === 'blue') startComponentDrag(kind);
-          else startGlowDrag[kind]?.();
-        },
+        startDrag: (kind) => startGlowDrag[kind]?.(),
         moveDrag: (base) => onMouseMove({ clientX: base.x, clientY: base.y }),
         endDrag: onMouseUp,
       };
@@ -2284,11 +2054,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       plotDiv.removeAllListeners?.('plotly_click');
       plotDiv.removeAllListeners?.('plotly_relayouting');
       plotDiv.removeAllListeners?.('plotly_relayout');
-      plotDiv.removeAllListeners?.('plotly_clickannotation');
-      plotDiv.removeAllListeners?.('plotly_annotationclick');
       // Remove DOM listeners
       plotDiv.removeEventListener('mousemove', onGdMouseMove, true);
-      plotDiv.removeEventListener('mousedown', onGdMouseDown, true);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       // Cancel any pending animation frame
