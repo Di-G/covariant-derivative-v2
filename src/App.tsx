@@ -1,40 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
+import { formatThetaPi } from './format';
+import { PhoneApp } from './phone/PhoneApp';
+import { TouchPlot, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';
+import { useIsPhone } from './phone/useIsPhone';
 
 function linspace(start: number, end: number, num: number): number[] {
   if (num === 1) return [start];
   const step = (end - start) / (num - 1);
   return Array.from({ length: num }, (_, i) => start + step * i);
-}
-
-function gcdInt(a: number, b: number): number {
-  let x = Math.abs(a), y = Math.abs(b);
-  while (y !== 0) { const t = x % y; x = y; y = t; }
-  return x === 0 ? 1 : x;
-}
-
-function formatThetaPi(thetaRad: number): string {
-  const twoPi = 2 * Math.PI;
-  let t = thetaRad % twoPi; if (t < 0) t += twoPi;
-  const ratio = t / Math.PI;
-  const tol = 1e-6;
-  let bestN = Math.round(ratio);
-  let bestD = 1;
-  let bestErr = Math.abs(ratio - bestN / bestD);
-  for (let d = 1; d <= 24; d++) {
-    const n = Math.round(ratio * d);
-    const err = Math.abs(ratio - n / d);
-    if (err + 1e-12 < bestErr) { bestErr = err; bestN = n; bestD = d; }
-  }
-  const g = gcdInt(bestN, bestD);
-  let n = bestN / g;
-  let d = bestD / g;
-  if (Math.abs(ratio) < tol) { n = 0; d = 1; }
-  if (Math.abs(ratio - 2) < tol) { n = 2; d = 1; }
-  if (n === 0) return '0';
-  if (d === 1) return n === 1 ? 'π' : `${n}π`;
-  const coeff = n === 1 ? 'π' : `${n}π`;
-  return `${coeff}/${d}`;
 }
 
 // Plotly's internal axis state, used to convert between data and pixels
@@ -60,9 +34,16 @@ function setArrowColor(plotDiv: PlotDiv, annotationIndex: number, color: string)
   Plotly.relayout(plotDiv, { [`annotations[${annotationIndex}].arrowcolor`]: color });
 }
 
-// (drag-to-copy removed)
+// How close, in plot units, a dragged vector must be to its target to snap to it on phones
+const PHONE_SNAP = 0.35;
 
+// Starts afresh when the window changes between the two layouts
 export default function App() {
+  const isPhone = useIsPhone();
+  return <Visualizer key={isPhone ? 'phone' : 'computer'} isPhone={isPhone} />;
+}
+
+function Visualizer({ isPhone }: { isPhone: boolean }) {
   const plotRef = useRef<PlotDiv | null>(null);
   const initializedRef = useRef<boolean>(false);
 
@@ -139,6 +120,12 @@ export default function App() {
   const thetaGlowHiddenIdxRef = useRef<number | null>(null);
   const glowSuppressedSelectionIdxRef = useRef<number | null>(null);
   const panWasEnabledDuringDragRef = useRef<boolean>(false);
+
+  // Phones only: the visible plot size, and what the touch layer can do with the plot
+  const [phoneSize, setPhoneSize] = useState<{ width: number; height: number } | null>(null);
+  const drawnPhoneSizeRef = useRef<typeof phoneSize>(null);
+  const touchApiRef = useRef<PlotTouchApi | null>(null);
+  const refreshGlowsRef = useRef<(() => void) | null>(null);
 
   const density = useMemo(() => [1, 2, 3, 4, 4.5, 5, 6][densityIdx], [densityIdx]);
   const maxRadius = useMemo(() => [5, 6, 7, 8][maxRadiusIdx], [maxRadiusIdx]);
@@ -285,7 +272,7 @@ export default function App() {
 
   useEffect(() => {
     const plotDiv = plotRef.current;
-    if (!plotDiv) return;
+    if (!plotDiv || (isPhone && !phoneSize)) return;
 
     // Preserve current ranges if plot already initialized
     const getExistingRanges = () => {
@@ -437,7 +424,7 @@ export default function App() {
         size: 6,
         color: magnitude,
         colorscale: 'Viridis',
-        showscale: true,
+        showscale: !isPhone,
         colorbar: {
           title: 'Vector Magnitude\n(Physically Scaled)',
           titlefont: { size: 14 },
@@ -480,6 +467,10 @@ export default function App() {
 
     // Arrow annotations for each vector
     const annotations: PlotAnnotation[] = [];
+    // The glowing vector at r + 1 replaces the plain one. On phones it is left out here, which saves redrawing the plot.
+    const replacedByGlow = isPhone && selectedIndex !== null && glowSuppressedSelectionIdxRef.current !== selectedIndex
+      ? selectedIndex + thetaVals.length
+      : -1;
     for (let i = 0; i < X.length; i++) {
       const isSelected = selectedIndex !== null && i === selectedIndex;
       annotations.push({
@@ -495,7 +486,7 @@ export default function App() {
         arrowhead: 2,
         arrowsize: isSelected ? 0.5 : 1,
         arrowwidth: isSelected ? 3 : 1.5,
-        arrowcolor: isSelected ? 'rgba(0,0,0,1)' : 'rgba(50,50,50,0.8)',
+        arrowcolor: i === replacedByGlow ? 'rgba(0,0,0,0)' : isSelected ? 'rgba(0,0,0,1)' : 'rgba(50,50,50,0.8)',
       });
     }
 
@@ -604,7 +595,7 @@ export default function App() {
       // Do not draw the resultant (purple) arrow; the existing black vector already represents it
 
       // Labels near component endpoints with overlap handling
-      const showInlineLabels = true;
+      const showInlineLabels = !isPhone; // phones show these numbers below the plot
       const labelOffset = 0.15;
       const resX = Vr * erx + VthetaPhysical * etx;
       const resY = Vr * ery + VthetaPhysical * ety;
@@ -898,7 +889,7 @@ export default function App() {
         const labelOffset = 0.15;
         
         // Only show cyan/magenta labels if not from yellow dot mode
-        if (!c.isYellowDotMode) {
+        if (!c.isYellowDotMode && !isPhone) {
         const thetaDrop = Math.atan2(c.base.y, c.base.x);
         const erxD = Math.cos(thetaDrop), eryD = Math.sin(thetaDrop);
         const etxD = -Math.sin(thetaDrop), etyD = Math.cos(thetaDrop);
@@ -928,8 +919,8 @@ export default function App() {
         });
         }
         
-        // Purple resultant label near its endpoint (always show)
-        annotations.push({
+        // Purple resultant label near its endpoint
+        if (!isPhone) annotations.push({
           x: c.purpleEnd.x + labelOffset,
           y: c.purpleEnd.y + labelOffset,
           xref: 'x', yref: 'y', showarrow: false,
@@ -943,10 +934,22 @@ export default function App() {
 
     // If maxRadius changed since last render, reset ranges to fit new content
     const prevMax = prevMaxRadiusRef.current;
-    const forceAutoRange = prevMax === null || prevMax !== maxRadius;
-    if (forceAutoRange) {
-      initialRangesRef.current = { x: [-plotLimit, plotLimit], y: [-plotLimit, plotLimit] };
+    const forceAutoRange = prevMax === null || prevMax !== maxRadius || drawnPhoneSizeRef.current !== phoneSize;
+    let fullRanges: { x: [number, number]; y: [number, number] } = { x: [-plotLimit, plotLimit], y: [-plotLimit, plotLimit] };
+    if (phoneSize) {
+      // Fit the circles, their labels and the arrows on the outer one. The plot is drawn at twice the visible size.
+      const { width, height } = phoneSize;
+      const side = maxRadius + 0.9;
+      const top = maxRadius * 1.3 + 0.3;
+      const bottom = -(maxRadius + 0.6);
+      const unit = Math.min(width / (2 * side), height / (top - bottom));
+      const middle = (top + bottom) / 2;
+      fullRanges = { x: [-width / unit, width / unit], y: [middle - height / unit, middle + height / unit] };
     }
+    if (forceAutoRange) {
+      initialRangesRef.current = fullRanges;
+    }
+    drawnPhoneSizeRef.current = phoneSize;
 
     const layout: Partial<Plotly.Layout> = {
       title: {
@@ -963,7 +966,7 @@ export default function App() {
         showgrid: false,
         scaleanchor: 'y',
         scaleratio: 1,
-        range: (!existingRanges || forceAutoRange) ? [-plotLimit, plotLimit] : existingRanges.x,
+        range: (!existingRanges || forceAutoRange) ? fullRanges.x : existingRanges.x,
       },
       yaxis: {
         title: { text: 'y', font: { size: 14 } },
@@ -972,7 +975,7 @@ export default function App() {
         zerolinecolor: 'black',
         zerolinewidth: 2,
         showgrid: false,
-        range: (!existingRanges || forceAutoRange) ? [-plotLimit, plotLimit] : existingRanges.y,
+        range: (!existingRanges || forceAutoRange) ? fullRanges.y : existingRanges.y,
       },
       annotations,
       showlegend: false,
@@ -982,6 +985,18 @@ export default function App() {
       paper_bgcolor: 'white',
       dragmode: panEnabled ? 'pan' : false,
     };
+
+    if (phoneSize) {
+      layout.title = undefined;
+      layout.margin = { l: 0, r: 0, t: 0, b: 0 };
+      layout.width = 2 * phoneSize.width;
+      layout.height = 2 * phoneSize.height;
+      for (const axis of [layout.xaxis!, layout.yaxis!]) {
+        axis.title = undefined;
+        axis.showticklabels = false;
+        axis.zerolinewidth = 1;
+      }
+    }
 
     if (!initialRangesRef.current) {
       initialRangesRef.current = { x: [-plotLimit, plotLimit], y: [-plotLimit, plotLimit] };
@@ -1002,6 +1017,31 @@ export default function App() {
 
     // (drag-to-copy removed hover handlers)
 
+    const selectPoint = (index: number) => {
+      if (keepHistoryRef.current) {
+      // Before switching selection, preserve current red/blue if any
+      if (selectedIndex !== null) {
+        const grid = gridRef.current; if (grid) {
+          const { X, Y, R, ThetaRad } = grid;
+          const x = X[selectedIndex]; const y = Y[selectedIndex];
+          const r = R[selectedIndex]; const theta = ThetaRad[selectedIndex];
+          const Vr = r * Math.sin(theta); const VthetaPhysical = Math.cos(theta) * r;
+          const erx = Math.cos(theta), ery = Math.sin(theta);
+          const etx = -Math.sin(theta), ety = Math.cos(theta);
+          const redEnd = { x: x + Vr * erx * scale, y: y + Vr * ery * scale };
+          const blueEnd = { x: x + VthetaPhysical * etx * scale, y: y + VthetaPhysical * ety * scale };
+          const purpleEnd = { x: x + (Vr * erx + VthetaPhysical * etx) * scale, y: y + (Vr * ery + VthetaPhysical * ety) * scale };
+          setPreservedSelections(prev => [...prev, { base: { x, y }, redEnd, blueEnd, purpleEnd }]);
+        }
+        }
+      } else {
+        // Single-selection mode: clear any previous preserved vectors when selecting a new dot
+        setPreservedSelections([]);
+        setPreservedCopies([]);
+      }
+      setSelectedIndex(index);
+    };
+
     // Click still updates selection when not dragging
     const onClick = (event: Plotly.PlotMouseEvent) => {
       const vectorTraceIndex = gridLines.length;
@@ -1016,28 +1056,7 @@ export default function App() {
           return;
         }
         
-        if (keepHistoryRef.current) {
-        // Before switching selection, preserve current red/blue if any
-        if (selectedIndex !== null) {
-          const grid = gridRef.current; if (grid) {
-            const { X, Y, R, ThetaRad } = grid;
-            const x = X[selectedIndex]; const y = Y[selectedIndex];
-            const r = R[selectedIndex]; const theta = ThetaRad[selectedIndex];
-            const Vr = r * Math.sin(theta); const VthetaPhysical = Math.cos(theta) * r;
-            const erx = Math.cos(theta), ery = Math.sin(theta);
-            const etx = -Math.sin(theta), ety = Math.cos(theta);
-            const redEnd = { x: x + Vr * erx * scale, y: y + Vr * ery * scale };
-            const blueEnd = { x: x + VthetaPhysical * etx * scale, y: y + VthetaPhysical * ety * scale };
-            const purpleEnd = { x: x + (Vr * erx + VthetaPhysical * etx) * scale, y: y + (Vr * ery + VthetaPhysical * ety) * scale };
-            setPreservedSelections(prev => [...prev, { base: { x, y }, redEnd, blueEnd, purpleEnd }]);
-          }
-          }
-        } else {
-          // Single-selection mode: clear any previous preserved vectors when selecting a new dot
-          setPreservedSelections([]);
-          setPreservedCopies([]);
-        }
-        setSelectedIndex(p.pointIndex);
+        selectPoint(p.pointIndex);
         return;
       }
 
@@ -1313,6 +1332,7 @@ export default function App() {
     const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 
     const updateDragOverlay = (x: number, y: number) => {
+      if (isPhone) return; // redrawing the plot here would make the finger lag
       const gd = plotRef.current; if (!gd) return;
       // Create or update a small overlay marker at (x,y)
       const markerTraceName = '__drag_marker__';
@@ -1418,6 +1438,7 @@ export default function App() {
       }
     };
 
+    const startGlowDrag: { r?: () => void; theta?: () => void } = {};
     const ensureGlowOverlay = () => {
       let el = document.getElementById('__glow_dom_vector__') as HTMLDivElement | null;
       if (!el) {
@@ -1444,7 +1465,7 @@ export default function App() {
           document.body.appendChild(el);
         }
         // Attach pick handler once
-        const onGlowMouseDown = (ev: MouseEvent) => {
+        const onGlowMouseDown = (ev?: MouseEvent) => {
           if (selectedIndex === null) return;
           const grid = gridRef.current; if (!grid) return;
           const { X, Y, U, V, R, ThetaRad } = grid;
@@ -1461,7 +1482,7 @@ export default function App() {
             if (d2 < best) { best = d2; idx = i; }
           }
           if (idx === -1) return;
-          ev.preventDefault();
+          ev?.preventDefault();
           // Start a constrained radial drag from r+1 back toward r along same theta
           const bx = X[idx];
           const by = Y[idx];
@@ -1498,6 +1519,7 @@ export default function App() {
           if (headEl) headEl.style.borderLeftColor = 'purple';
           el!.style.display = 'none';
         };
+        startGlowDrag.r = onGlowMouseDown;
         el.addEventListener('mousedown', onGlowMouseDown, true);
       } else {
         // Ensure expected structure exists
@@ -1590,7 +1612,7 @@ export default function App() {
           document.body.appendChild(el);
         }
         // Attach pick handler once for theta-glow drag
-        const onThetaGlowMouseDown = (ev: MouseEvent) => {
+        const onThetaGlowMouseDown = (ev?: MouseEvent) => {
           if (selectedIndex === null) return;
           const grid = gridRef.current; if (!grid) return;
           const { R, ThetaRad } = grid;
@@ -1634,9 +1656,10 @@ export default function App() {
           updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
           // Hide the grey theta overlay while dragging to avoid double visuals
           (el as HTMLDivElement).style.display = 'none';
-          ev.preventDefault();
+          ev?.preventDefault();
         };
         // Allow picking by any part of the arrow: head, line, or hit track
+        startGlowDrag.theta = onThetaGlowMouseDown;
         el.addEventListener('mousedown', onThetaGlowMouseDown, true);
         const wrapEl = el.querySelector('.wrap') as HTMLDivElement | null;
         const hitEl = el.querySelector('.hit') as HTMLDivElement | null;
@@ -1733,7 +1756,8 @@ export default function App() {
       if (dragRef.current.glowMinR !== undefined && dragRef.current.glowMaxR !== undefined && dragRef.current.glowThetaRad !== undefined) {
         const thetaFixed = dragRef.current.glowThetaRad;
         const erx = Math.cos(thetaFixed), ery = Math.sin(thetaFixed);
-        const rAlong = Math.max(dragRef.current.glowMinR, Math.min(dragRef.current.glowMaxR, mx * erx + my * ery));
+        let rAlong = Math.max(dragRef.current.glowMinR, Math.min(dragRef.current.glowMaxR, mx * erx + my * ery));
+        if (isPhone && Math.abs(rAlong - R[selectedIndex]) < PHONE_SNAP) rAlong = R[selectedIndex];
         const nx = rAlong * erx; const ny = rAlong * ery;
         dragRef.current.line = 'radial';
         dragRef.current.currentR = rAlong;
@@ -1752,7 +1776,8 @@ export default function App() {
         const mid = (thMin + thMax) / 2;
         const unwrapToNear = (ang: number, ref: number) => ref + Math.atan2(Math.sin(ang - ref), Math.cos(ang - ref));
         const thetaNear = unwrapToNear(thetaM, mid);
-        const thetaAlong = Math.max(thMin, Math.min(thMax, thetaNear));
+        let thetaAlong = Math.max(thMin, Math.min(thMax, thetaNear));
+        if (isPhone && (thetaAlong - thMin) * rFixed < PHONE_SNAP) thetaAlong = thMin;
         const nx = rFixed * Math.cos(thetaAlong);
         const ny = rFixed * Math.sin(thetaAlong);
         dragRef.current.line = 'circle';
@@ -1809,7 +1834,7 @@ export default function App() {
       updateDomDragOverlay(nx, ny, purpleEndX, purpleEndY);
     };
 
-    const onMouseMove = (e: MouseEvent) => {
+    const onMouseMove = (e: { clientX: number; clientY: number }) => {
       if (!dragRef.current.active || selectedIndex === null) return;
       pendingDragClientRef.current = { clientX: e.clientX, clientY: e.clientY };
       if (rafDragIdRef.current == null) {
@@ -1889,7 +1914,7 @@ export default function App() {
       removeDragOverlay();
       removeDomDragOverlay();
       // After drop, reflect the final position with Plotly traces (single update)
-      ensureDragComponentTraces();
+      if (!isPhone) ensureDragComponentTraces();
 
       const isGlowDrag = dragRef.current.glowThetaRad !== undefined || dragRef.current.glowFixedR !== undefined;
       // Determine proximity to original selected dot P using pixel distance threshold
@@ -1901,7 +1926,8 @@ export default function App() {
         if (pSel && pDrop) {
           const dxp = pDrop.px - pSel.px;
           const dyp = pDrop.py - pSel.py;
-          droppedAtBase = Math.hypot(dxp, dyp) <= thresholdPx;
+          // On phones the vector visibly snaps to P first, so only that counts
+          droppedAtBase = Math.hypot(dxp, dyp) <= (isPhone ? 1 : thresholdPx);
         }
       }
 
@@ -2066,6 +2092,60 @@ export default function App() {
 
     // (drag-to-copy removed mouse handlers)
 
+    // The two glowing vectors, unless they are hidden after a finished drag
+    const getGlows = () => {
+      if (selectedIndex === null) return [];
+      const r = R[selectedIndex];
+      const theta = Theta[selectedIndex];
+      const vectorAt = (rAt: number, thetaAt: number) => {
+        const base = { x: rAt * Math.cos(thetaAt), y: rAt * Math.sin(thetaAt) };
+        const Vr = rAt * Math.sin(thetaAt);
+        const Vt = rAt * Math.cos(thetaAt);
+        return {
+          base,
+          tip: {
+            x: base.x + (Vr * Math.cos(thetaAt) - Vt * Math.sin(thetaAt)) * scale,
+            y: base.y + (Vr * Math.sin(thetaAt) + Vt * Math.cos(thetaAt)) * scale,
+          },
+        };
+      };
+      return [
+        { kind: 'r' as const, id: '__glow_dom_vector__', ...vectorAt(r + 1, theta) },
+        { kind: 'theta' as const, id: '__glow_dom_theta_vector__', ...vectorAt(r, theta + 1) },
+      ].filter((glow) => document.getElementById(glow.id));
+    };
+
+    const toScreen = (p: { x: number; y: number }) => {
+      const rect = plotDiv.getBoundingClientRect();
+      const at = getPixelFromXY(p.x, p.y)!;
+      return { x: rect.left + at.px, y: rect.top + at.py };
+    };
+
+    if (isPhone) {
+      refreshGlowsRef.current = () => {
+        for (const { kind, base, tip } of getGlows()) {
+          (kind === 'r' ? updateGlowOverlay : updateThetaGlowOverlay)(base.x, base.y, tip.x, tip.y);
+        }
+      };
+      touchApiRef.current = {
+        glows: () => getGlows().map(({ kind, base, tip }) => ({ kind, base: toScreen(base), tip: toScreen(tip) })),
+        pointNear: (at, reach) => {
+          let nearest: number | null = null;
+          let best = reach;
+          X.forEach((x, i) => {
+            const p = toScreen({ x, y: Y[i] });
+            const distance = Math.hypot(p.x - at.x, p.y - at.y);
+            if (distance < best) { best = distance; nearest = i; }
+          });
+          return nearest;
+        },
+        selectPoint: (index) => { if (index !== selectedIndex) selectPoint(index); },
+        startDrag: (kind) => startGlowDrag[kind]?.(),
+        moveDrag: (base) => onMouseMove({ clientX: base.x, clientY: base.y }),
+        endDrag: onMouseUp,
+      };
+    }
+
     const onResize = () => Plotly.Plots.resize(plotRef.current!);
     // Show or remove the glowing +r vector overlay and +1 radian grey overlay based on selection
     // Track which underlying vector annotation we hide so we can restore it on cleanup
@@ -2128,7 +2208,7 @@ export default function App() {
           // Hide the underlying Plotly arrow so thickness appears identical
           const gd = plotRef.current;
           try {
-            if (gd) {
+            if (gd && !isPhone) {
               setArrowColor(gd, idx, 'rgba(0,0,0,0)');
               glowHiddenIdxRef.current = idx;
             }
@@ -2198,7 +2278,7 @@ export default function App() {
         }
       } catch { /* best effort: only affects highlighting */ }
     };
-  }, [scale, density, maxRadius, selectedIndex, panEnabled, preservedCopies, preservedSelections, diffInfo]);
+  }, [scale, density, maxRadius, selectedIndex, panEnabled, preservedCopies, preservedSelections, diffInfo, isPhone, phoneSize]);
 
   // Purge on unmount only
   useEffect(() => {
@@ -2238,6 +2318,7 @@ export default function App() {
 
   const applyRanges = (x: [number, number], y: [number, number]) => {
     if (plotRef.current) Plotly.relayout(plotRef.current, { 'xaxis.range': x, 'yaxis.range': y });
+    refreshGlowsRef.current?.();
   };
 
   const zoom = (factor: number) => {
@@ -2254,6 +2335,82 @@ export default function App() {
     if (!init) return;
     applyRanges(init.x, init.y);
   };
+
+  const updatePhoneSize = useCallback((width: number, height: number) => {
+    setPhoneSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+  }, []);
+
+  if (isPhone) {
+    // Zoom stays between half and eight times the full view
+    const limitScale = (factor: number) => {
+      const { x } = getCurrentRanges();
+      const full = initialRangesRef.current?.x ?? x;
+      const zoomNow = (full[1] - full[0]) / (x[1] - x[0]);
+      return Math.max(0.5 / zoomNow, Math.min(8 / zoomNow, factor));
+    };
+    const changeView = (change: ViewChange) => {
+      if (!phoneSize) return;
+      const { x, y } = getCurrentRanges();
+      const width = 2 * phoneSize.width;
+      const height = 2 * phoneSize.height;
+      const xAt = (px: number) => x[0] + ((px - change.x) / change.scale / width) * (x[1] - x[0]);
+      const yAt = (py: number) => y[1] - ((py - change.y) / change.scale / height) * (y[1] - y[0]);
+      applyRanges([xAt(0), xAt(width)], [yAt(height), yAt(0)]);
+    };
+    const clearAll = () => {
+      setSelectedIndex(null);
+      setPreservedCopies([]);
+      setPreservedSelections([]);
+    };
+    const dragAgain = () => {
+      suppressGlowRef.current = false;
+      glowSuppressedSelectionIdxRef.current = null;
+      // With history on, vectors moved to other points stay
+      const at = selectedInfo;
+      setPreservedCopies((prev) => (keepHistory && at ? prev.filter((c) => Math.hypot(c.base.x - at.x, c.base.y - at.y) > 1e-9) : []));
+    };
+    const changeScale = (next: number) => {
+      // Vectors that are already drawn are resized to match
+      const resize = <T extends { base: { x: number; y: number } }>(item: T): T => {
+        const { base } = item;
+        const entries = Object.entries(item).map(([key, value]) => [key, key.endsWith('End')
+          ? { x: base.x + (value.x - base.x) * next / scale, y: base.y + (value.y - base.y) * next / scale }
+          : value]);
+        return Object.fromEntries(entries) as T;
+      };
+      setPreservedCopies((prev) => prev.map(resize));
+      setPreservedSelections((prev) => prev.map(resize));
+      setScale(next);
+    };
+    return (
+      <PhoneApp
+        plot={
+          <TouchPlot
+            plotRef={plotRef}
+            api={touchApiRef}
+            onSize={updatePhoneSize}
+            limitScale={limitScale}
+            onViewChange={changeView}
+            className="h-[min(100vw,54dvh)] w-full shrink-0 border-b border-gray-200 landscape:h-full landscape:w-1/2 landscape:border-b-0 landscape:border-r"
+          />
+        }
+        info={selectedInfo}
+        derivative={diffInfo}
+        isOuter={selectedInfo?.r === maxRadius}
+        sliders={[
+          { label: 'Vector Scale', value: scale.toFixed(2), min: 0.1, max: 1, step: 0.05, position: scale, onChange: changeScale },
+          { label: 'Grid Density', value: description, min: 0, max: 6, step: 1, position: densityIdx, onChange: (v) => { clearAll(); setDensityIdx(v); } },
+          { label: 'Max Radius', value: String(maxRadius), min: 0, max: 3, step: 1, position: maxRadiusIdx, onChange: (v) => { clearAll(); setMaxRadiusIdx(v); } },
+        ]}
+        keepHistory={keepHistory}
+        onKeepHistory={setKeepHistory}
+        onTryAgain={dragAgain}
+        onClear={clearAll}
+        onZoom={(factor) => zoom(limitScale(factor))}
+        onResetView={resetView}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white text-gray-900">

@@ -17,3 +17,10 @@
 .js-plotly-plot .annotation-layer path.arrowhead {
   cursor: pointer;
 }
+
+/* Glowing vectors are drawn thicker on phones */
+.phone-plot #__glow_dom_vector__ .line,
+.phone-plot #__glow_dom_theta_vector__ .line {
+  height: 3px;
+  top: -1.5px;
+}
