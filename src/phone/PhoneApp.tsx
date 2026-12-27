@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Equal, Info, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Equal, Info, Minus, Moon, Plus, RotateCcw, SlidersHorizontal, Sun } from 'lucide-react';
 import { formatThetaPi } from '../format';
 import { NIGHT_COLORS, NightContext } from './night';
 
@@ -51,7 +51,7 @@ const PlotButton = ({ label, onClick, children }: { label: string; onClick: () =
     type="button"
     aria-label={label}
     onClick={onClick}
-    className="flex h-9 w-10 touch-manipulation items-center justify-center border-l border-gray-200 dark:border-gray-700 first:border-l-0"
+    className="flex h-9 w-9 min-[360px]:w-10 touch-manipulation items-center justify-center border-l border-gray-200 dark:border-gray-700 first:border-l-0"
   >
     {children}
   </button>
@@ -208,12 +208,17 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
       className={`flex h-[100dvh] flex-col overflow-hidden ${night ? 'dark bg-gray-900 text-gray-100' : 'bg-white text-gray-900'}`}
       style={night ? NIGHT_VARIABLES : undefined}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 dark:border-gray-700 py-1.5 pl-4 pr-2">
-        <h1 className="flex-1 text-[13px] font-semibold leading-tight">
+      <header className="flex shrink-0 items-center gap-1 min-[360px]:gap-2 border-b border-gray-200 dark:border-gray-700 py-1.5 pl-3 pr-2 min-[360px]:pl-4">
+        <h1 className="flex-1 text-xs min-[360px]:text-[13px] font-semibold leading-tight">
           Covariant Derivative<br />
           <span className="whitespace-nowrap font-normal text-gray-600 dark:text-gray-400"><Vr /> = r sin(θ), <Vtheta /> = cos(θ)</span>
         </h1>
-        <div className="flex overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300">
+        <div className="shrink-0 overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300">
+          <PlotButton label={night ? 'Switch to day mode' : 'Switch to night mode'} onClick={() => onNight(!night)}>
+            {night ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </PlotButton>
+        </div>
+        <div className="flex shrink-0 overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300">
           <PlotButton label="Zoom out" onClick={() => onZoom(1 / 1.25)}><Minus className="h-4 w-4" /></PlotButton>
           <PlotButton label="Zoom in" onClick={() => onZoom(1.25)}><Plus className="h-4 w-4" /></PlotButton>
           <PlotButton label="Reset zoom and position" onClick={onResetView}><RotateCcw className="h-4 w-4" /></PlotButton>
@@ -263,10 +268,6 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
                 <label className="flex min-h-[40px] items-center gap-3">
                   <input type="checkbox" checked={keepHistory} onChange={(e) => onKeepHistory(e.target.checked)} className="h-5 w-5" />
                   <span><span className="font-medium">Keep History</span><br /><span className="text-xs text-gray-600 dark:text-gray-400">Earlier vectors stay when you pick a new point</span></span>
-                </label>
-                <label className="flex min-h-[40px] items-center gap-3">
-                  <input type="checkbox" checked={night} onChange={(e) => onNight(e.target.checked)} className="h-5 w-5" />
-                  <span><span className="font-medium">Night mode</span><br /><span className="text-xs text-gray-600 dark:text-gray-400">Dark background, easier on the eyes at night</span></span>
                 </label>
                 <div className="flex"><PlainButton onClick={onClear}>Clear all vectors</PlainButton></div>
               </div>
