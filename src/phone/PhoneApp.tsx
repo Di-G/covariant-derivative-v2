@@ -188,12 +188,7 @@ const Explanation = ({ mode }: { mode: Derivative['mode'] }) => (
 );
 
 // Explains only what is on the plot at the moment
-const PlotKey = ({ shownNames, dragging, hasPoint }: { shownNames: string; dragging: GlowKind | null; hasPoint: boolean }) => {
-  const shown = new Set(shownNames.split(' '));
-  if (dragging) {
-    shown.delete(`glow-${dragging}`);
-    shown.add('purple');
-  }
+const PlotKey = ({ shown, dragging, hasPoint }: { shown: Set<string>; dragging: GlowKind | null; hasPoint: boolean }) => {
   const rows: [boolean, string, ReactNode][] = [
     [true, '#dd9c9c', <>Circle: r stays the same</>],
     [true, '#a2a2e0', <>Line from the centre: θ stays the same</>],
@@ -237,11 +232,11 @@ const PlotKey = ({ shownNames, dragging, hasPoint }: { shownNames: string; dragg
   );
 };
 
-export function PhoneApp({ plot, info, derivative, shownNames, dragging, isOuter, maxLength, sliders, keepHistory, onKeepHistory, night, onNight, onTryAgain, onClear, onZoom, onResetView }: {
+export function PhoneApp({ plot, info, derivative, shown, dragging, isOuter, maxLength, sliders, keepHistory, onKeepHistory, night, onNight, onTryAgain, onClear, onZoom, onResetView }: {
   plot: ReactNode;
   info: SelectedInfo | null;
   derivative: Derivative | null;
-  shownNames: string;
+  shown: Set<string>;
   dragging: GlowKind | null;
   isOuter: boolean;
   maxLength: number;
@@ -331,7 +326,7 @@ export function PhoneApp({ plot, info, derivative, shownNames, dragging, isOuter
             )}
             {tab === 'key' && (
               <div className="space-y-3">
-                <PlotKey shownNames={shownNames} dragging={dragging} hasPoint={info !== null} />
+                <PlotKey shown={shown} dragging={dragging} hasPoint={info !== null} />
                 <section>
                   <h2 className="mb-1 font-semibold">Christoffel symbols (Γ)</h2>
                   <p className="mb-2 text-gray-600 dark:text-gray-400">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Plotly from 'plotly.js-basic-dist-min';
 import { formatThetaPi } from './format';
 import { PhoneApp } from './phone/PhoneApp';
@@ -49,7 +49,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
   const plotRef = useRef<PlotDiv | null>(null);
   const initializedRef = useRef<boolean>(false);
   const [night, setNight] = useNight(isPhone);
-  // Phones only, for the key: the names of what is drawn on the plot now, and the glowing vector being dragged
+  // For the key: the names of what is drawn on the plot now, and the glowing vector being dragged
   const [shownNames, setShownNames] = useState<string>('');
   const [dragging, setDragging] = useState<GlowKind | null>(null);
 
@@ -1186,6 +1186,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           }
           if (idx === -1) return;
           ev?.preventDefault();
+          setDragging('r');
           // Start a constrained radial drag from r+1 back toward r along same theta
           const bx = X[idx];
           const by = Y[idx];
@@ -1266,6 +1267,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           const rSel = R[selectedIndex];
           const thetaBase = ThetaRad[selectedIndex];
           const thetaStart = thetaBase + 1;
+          setDragging('theta');
           // Start constrained angular drag along fixed r from thetaStart back to thetaBase
           const bx = rSel * Math.cos(thetaStart);
           const by = rSel * Math.sin(thetaStart);
@@ -1396,6 +1398,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
     };
 
     const onMouseUp = () => {
+      setDragging(null);
       if (!dragRef.current.active || selectedIndex === null) return;
       // Flush any pending move to get final position before snapping
       if (rafDragIdRef.current != null) {
@@ -1677,9 +1680,9 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           return nearest;
         },
         selectPoint: (index) => { if (index !== selectedIndex) selectPoint(index); },
-        startDrag: (kind) => { startGlowDrag[kind]?.(); setDragging(kind); },
+        startDrag: (kind) => startGlowDrag[kind]?.(),
         moveDrag: (base) => onMouseMove({ clientX: base.x, clientY: base.y }),
-        endDrag: () => { onMouseUp(); setDragging(null); },
+        endDrag: onMouseUp,
       };
     }
 
@@ -1780,10 +1783,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       removeGlowOverlay();
       removeThetaGlowOverlay();
     }
-    if (isPhone) {
-      const glowNames = getGlows().map(({ kind }) => `glow-${kind}`);
-      setShownNames([...new Set([...arrowColors.values(), ...glowNames])].join(' '));
-    }
+    const glowNames = getGlows().map(({ kind }) => `glow-${kind}`);
+    setShownNames([...new Set([...arrowColors.values(), ...glowNames])].join(' '));
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
@@ -1878,6 +1879,13 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
     setPhoneSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
   }, []);
 
+  // A vector being dragged is purple instead of glowing
+  const shown = new Set(shownNames.split(' '));
+  if (dragging) {
+    shown.delete(`glow-${dragging}`);
+    shown.add('purple');
+  }
+
   if (isPhone) {
     // Zoom stays between half and eight times the full view
     const limitScale = (factor: number) => {
@@ -1934,7 +1942,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         }
         info={selectedInfo}
         derivative={diffInfo}
-        shownNames={shownNames}
+        shown={shown}
         dragging={dragging}
         isOuter={selectedInfo?.r === maxRadius}
         maxLength={maxRadius} // the field's length equals r
@@ -1954,6 +1962,19 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       />
     );
   }
+
+  // Only the vectors that are on the plot at the moment
+  const vectorLabels: [boolean, string, ReactNode][] = [
+    [true, 'rgb(50,50,50)', <>Field vector at each point (dark grey)</>],
+    [shown.has('rgba(0,0,0,1)'), 'black', <>Vector at the selected point (black)</>],
+    [shown.has('red'), 'red', <>V<sup>r</sup> (red)</>],
+    [shown.has('blue'), 'blue', <>V<sup>θ</sup> (blue)</>],
+    [shown.has('glow-r'), GLOW_COLORS.r, <>Glow r+1 (orange glow)</>],
+    [shown.has('glow-theta'), GLOW_COLORS.theta, <>Glow θ+1 (green glow)</>],
+    [shown.has('purple'), 'purple', <>Moved vector (purple)</>],
+    [shown.has('cyan'), 'cyan', <>Moved vector's radial part (cyan)</>],
+    [shown.has('magenta'), 'magenta', <>Moved vector's tangential part (magenta)</>],
+  ];
 
   return (
     <div className="min-h-screen bg-white text-gray-900">
@@ -2061,39 +2082,13 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
                 </button>
                 <div className="p-3">
                   <h3 className="font-semibold mb-2">Vector Labels</h3>
-                  <div className="grid grid-cols-1 gap-2 text-sm">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'red' }} />
-                      <span className="text-gray-800">V<sup>r</sup> (red)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'blue' }} />
-                      <span className="text-gray-800">V<sup>θ</sup> (blue)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'purple' }} />
-                      <span className="text-gray-800">Resultant |V| (purple)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'cyan' }} />
-                      <span className="text-gray-800">Preserved radial (cyan)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'magenta' }} />
-                      <span className="text-gray-800">Preserved tangential (magenta)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'black' }} />
-                      <span className="text-gray-800">Base field vector (black)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: GLOW_COLORS.r }} />
-                      <span className="text-gray-800">Glow r+1 (orange glow)</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: GLOW_COLORS.theta }} />
-                      <span className="text-gray-800">Glow θ+1 (green glow)</span>
-                    </div>
+                  <div className="grid grid-cols-1 gap-2 text-sm" data-vector-labels>
+                    {vectorLabels.filter(([isShown]) => isShown).map(([, color, text]) => (
+                      <div key={color} className="flex items-center gap-2">
+                        <span className="inline-block w-3 h-3 shrink-0 rounded" style={{ background: color }} />
+                        <span className="text-gray-800">{text}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
