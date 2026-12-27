@@ -1,7 +1,9 @@
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Equal, Info, Minus, Moon, Plus, RotateCcw, SlidersHorizontal, Sun } from 'lucide-react';
 import { formatThetaPi } from '../format';
+import { GLOW_COLORS } from '../glowArrow';
 import { NIGHT_COLORS, NightContext } from './night';
+import type { GlowKind } from './TouchPlot';
 
 type SelectedInfo = { r: number; theta: number; x: number; y: number; Vr: number; Vtheta: number; physical: number };
 
@@ -35,11 +37,14 @@ const Gamma = ({ up, down }: { up: string; down: string }) => <>Γ<sup>{up}</sup
 // At night the black arrows are drawn in white
 const useBlackName = () => (useContext(NightContext) ? 'white' : 'black');
 const NIGHT_VARIABLES = Object.fromEntries(
-  ['black', 'red', 'blue', 'purple'].map((color) => [`--night-${color}`, NIGHT_COLORS[color]]),
+  ['black', 'red', 'blue', 'purple', GLOW_COLORS.r, GLOW_COLORS.theta]
+    .map((color) => [`--night-${color.replace('#', '')}`, NIGHT_COLORS[color]]),
 ) as CSSProperties;
 const Swatch = ({ color }: { color: string }) => (
   <span aria-hidden className="inline-block h-[3px] w-5 shrink-0 rounded" style={{ background: `var(--night-${color.replace('#', '')}, ${color})` }} />
 );
+const Orange = () => <b className="text-orange-700 dark:text-orange-400">orange</b>;
+const Green = () => <b className="text-green-700 dark:text-green-400">green</b>;
 const PlainButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
   <button type="button" onClick={onClick} className="min-h-[40px] flex-1 touch-manipulation rounded-lg border border-gray-300 dark:border-gray-600 px-3 text-sm">
     {children}
@@ -84,8 +89,8 @@ const Selected = ({ info, isOuter }: { info: SelectedInfo; isOuter: boolean }) =
     <>
       <p className="mb-2 rounded-lg bg-blue-50 dark:bg-blue-950 px-3 py-2">
         {isOuter
-          ? <>Drag the <b>grey</b> glowing vector to your point for ∇<sub>θ</sub>. For ∇<sub>r</sub>, pick a point on an inner circle.</>
-          : <>Drag a glowing vector to your point: <b>{black}</b> for ∇<sub>r</sub>, <b>grey</b> for ∇<sub>θ</sub>.</>}
+          ? <>Drag the <Green /> glowing vector to your point for ∇<sub>θ</sub>. For ∇<sub>r</sub>, pick a point on an inner circle.</>
+          : <>Drag a glowing vector to your point: <Orange /> for ∇<sub>r</sub>, <Green /> for ∇<sub>θ</sub>.</>}
       </p>
       <ComponentRow color="red" name={<>Radial component <Vr /></>} value={info.Vr.toFixed(3)} />
       <ComponentRow color="blue" name={<>Tangential component <Vtheta /></>} value={info.Vtheta.toFixed(3)} />
@@ -146,7 +151,7 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
   const show = (value: number) => (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);
   return (
     <>
-      <h2 className="mb-1 text-[15px] font-semibold text-orange-700 dark:text-orange-400">Covariant derivative along {along}</h2>
+      <h2 className={`mb-1 text-[15px] font-semibold ${d.mode === 'r' ? 'text-orange-700 dark:text-orange-400' : 'text-green-700 dark:text-green-400'}`}>Covariant derivative along {along}</h2>
       {rows.map((row, i) => (
         <div key={i} className="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
           <div className="flex items-baseline justify-between text-base">
@@ -182,10 +187,62 @@ const Explanation = ({ mode }: { mode: Derivative['mode'] }) => (
   </div>
 );
 
-export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, keepHistory, onKeepHistory, night, onNight, onTryAgain, onClear, onZoom, onResetView }: {
+// Explains only what is on the plot at the moment
+const PlotKey = ({ shownNames, dragging, hasPoint }: { shownNames: string; dragging: GlowKind | null; hasPoint: boolean }) => {
+  const shown = new Set(shownNames.split(' '));
+  if (dragging) {
+    shown.delete(`glow-${dragging}`);
+    shown.add('purple');
+  }
+  const rows: [boolean, string, ReactNode][] = [
+    [true, '#dd9c9c', <>Circle: r stays the same</>],
+    [true, '#a2a2e0', <>Line from the centre: θ stays the same</>],
+    [true, '#7c7f86', <>The field's vector at each point</>],
+    [hasPoint, 'dot-yellow', <>Your point</>],
+    [shown.has('rgba(0,0,0,1)'), 'black', <>The vector at your point</>],
+    [shown.has('red'), 'red', <>Radial component <Vr /></>],
+    [shown.has('blue'), 'blue', <>Tangential component <Vtheta /></>],
+    [shown.has('glow-r'), GLOW_COLORS.r, <>The vector at r + 1: drag it to your point for ∇<sub>r</sub></>],
+    [shown.has('glow-theta'), GLOW_COLORS.theta, <>The vector at θ + 1: drag it to your point for ∇<sub>θ</sub></>],
+    [hasPoint && !shown.has('glow-theta'), 'dot-green', <>The point at θ + 1</>],
+    [shown.has('purple'), 'purple', dragging ? <>The vector you are moving</> : <>The vector you moved to your point</>],
+    [shown.has('cyan'), 'cyan', <>Its radial component</>],
+    [shown.has('magenta'), 'magenta', <>Its tangential component</>],
+  ];
+  return (
+    <>
+      <ul className="space-y-1.5" data-plot-key>
+        {rows.filter(([isShown]) => isShown).map(([, color, text]) => (
+          <li key={color} className="flex items-center gap-2">
+            {color.startsWith('dot-') ? (
+              <span className="flex w-5 shrink-0 justify-center">
+                <span
+                  aria-hidden
+                  className="h-3 w-3 rounded-full border-2 border-black dark:border-white"
+                  style={{ background: color === 'dot-yellow' ? 'yellow' : `var(--night-${GLOW_COLORS.theta.slice(1)}, ${GLOW_COLORS.theta})` }}
+                />
+              </span>
+            ) : <Swatch color={color} />}
+            <span>{text}</span>
+          </li>
+        ))}
+      </ul>
+      {shown.has('cyan') || shown.has('magenta') ? (
+        <p className="text-gray-600 dark:text-gray-400">
+          The moved vector stayed parallel to itself. Splitting it into components at your point and subtracting the ones that were
+          already there gives the covariant derivative.
+        </p>
+      ) : null}
+    </>
+  );
+};
+
+export function PhoneApp({ plot, info, derivative, shownNames, dragging, isOuter, maxLength, sliders, keepHistory, onKeepHistory, night, onNight, onTryAgain, onClear, onZoom, onResetView }: {
   plot: ReactNode;
   info: SelectedInfo | null;
   derivative: Derivative | null;
+  shownNames: string;
+  dragging: GlowKind | null;
   isOuter: boolean;
   maxLength: number;
   sliders: Slider[];
@@ -274,25 +331,7 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
             )}
             {tab === 'key' && (
               <div className="space-y-3">
-                <ul className="space-y-1.5">
-                  {([
-                    ['#dd9c9c', <>Circle: r stays the same</>],
-                    ['#a2a2e0', <>Line from the centre: θ stays the same</>],
-                    ['red', <>Radial component <Vr /></>],
-                    ['blue', <>Tangential component <Vtheta /></>],
-                    ['black', <>Field vector; glowing: the one at r + 1</>],
-                    ['gray', <>Glowing: the one at θ + 1</>],
-                    ['purple', <>Vector you moved to your point</>],
-                    ['cyan', <>Its radial component</>],
-                    ['magenta', <>Its tangential component</>],
-                  ] as [string, ReactNode][]).map(([color, text]) => (
-                    <li key={color} className="flex items-center gap-2"><Swatch color={color} /><span>{text}</span></li>
-                  ))}
-                </ul>
-                <p className="text-gray-600 dark:text-gray-400">
-                  A moved vector stays parallel to itself. Splitting it into components at your point and subtracting the
-                  red and blue ones gives the covariant derivative.
-                </p>
+                <PlotKey shownNames={shownNames} dragging={dragging} hasPoint={info !== null} />
                 <section>
                   <h2 className="mb-1 font-semibold">Christoffel symbols (Γ)</h2>
                   <p className="mb-2 text-gray-600 dark:text-gray-400">

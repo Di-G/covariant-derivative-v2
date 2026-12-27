@@ -18,31 +18,32 @@
   cursor: pointer;
 }
 
-/* Glowing vectors are drawn thicker on phones */
-.phone-plot #__glow_dom_vector__ .line,
-.phone-plot #__glow_dom_theta_vector__ .line {
-  height: 3px;
-  top: -1.5px;
+/* Arrows drawn on top of the plot: the glowing vectors and the one being dragged */
+.glow-overlay {
+  position: absolute;
+  z-index: 1001;
 }
-
-/* The glowing vectors at night: white for r + 1, grey for θ + 1 */
-@keyframes pulseGlowNight {
-  0%, 100% { box-shadow: 0 0 3px 1px rgba(255, 255, 255, 0.35); opacity: 0.95; }
-  50% { box-shadow: 0 0 6px 2px rgba(255, 255, 255, 0.55); opacity: 1; }
+.overlay-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
 }
-.dark .phone-plot #__glow_dom_vector__ .line,
-.dark .phone-plot #__glow_dom_theta_vector__ .line {
-  animation-name: pulseGlowNight;
+.overlay-arrow .arrow {
+  fill: currentColor;
 }
-.dark .phone-plot #__glow_dom_vector__ .line {
-  background: white;
+/* Makes the arrow easier to grab with a mouse */
+.overlay-arrow .track {
+  stroke: transparent;
+  stroke-width: 14px;
+  pointer-events: stroke;
 }
-.dark .phone-plot #__glow_dom_vector__ .head {
-  border-left-color: white;
+.overlay-arrow-glow {
+  animation: arrow-glow 1.6s ease-in-out infinite;
 }
-.dark .phone-plot #__glow_dom_theta_vector__ .line {
-  background: #c3c8d0;
-}
-.dark .phone-plot #__glow_dom_theta_vector__ .head {
-  border-left-color: #c3c8d0;
+@keyframes arrow-glow {
+  0%, 100% { filter: drop-shadow(0 0 2px currentColor); }
+  50% { filter: drop-shadow(0 0 5px currentColor); }
 }

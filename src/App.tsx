@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Plotly from 'plotly.js-basic-dist-min';
 import { formatThetaPi } from './format';
 import { PhoneApp } from './phone/PhoneApp';
-import { TouchPlot, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';
+import { TouchPlot, type GlowKind, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';
+import { GLOW_COLORS, buildArrow, placeArrow } from './glowArrow';
 import { useIsPhone } from './phone/useIsPhone';
 import { NIGHT_BACKGROUND, NIGHT_COLORS, paintForNight, useNight } from './phone/night';
 
@@ -48,6 +49,9 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
   const plotRef = useRef<PlotDiv | null>(null);
   const initializedRef = useRef<boolean>(false);
   const [night, setNight] = useNight(isPhone);
+  // Phones only, for the key: the names of what is drawn on the plot now, and the glowing vector being dragged
+  const [shownNames, setShownNames] = useState<string>('');
+  const [dragging, setDragging] = useState<GlowKind | null>(null);
 
   const [scale, setScale] = useState<number>(0.3);
   const [densityIdx, setDensityIdx] = useState<number>(3);
@@ -705,7 +709,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         mode: 'markers',
         x: [xTheta],
         y: [yTheta],
-        marker: { size: 10, color: 'rgba(128,128,128,1)', line: { color: 'black', width: 2 } },
+        marker: { size: 10, color: GLOW_COLORS.theta, line: { color: 'black', width: 2 } },
         showlegend: false,
         hoverinfo: 'skip',
         name: '__theta_instant_dot__',
@@ -974,6 +978,13 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       }
     }
 
+    // The arrow colours that can be seen: an arrow drawn exactly over another hides it
+    const arrowColors = new Map<string, string>();
+    for (const { showarrow, x, y, ax, ay, arrowcolor } of annotations) {
+      if (!showarrow || Math.hypot(Number(x) - ax!, Number(y) - ay!) < 1e-6) continue;
+      arrowColors.set([x, y, ax, ay].map((value) => Number(value).toFixed(6)).join(), String(arrowcolor));
+    }
+
     if (night) {
       paintForNight([...data, ...annotations]);
       layout.plot_bgcolor = NIGHT_BACKGROUND;
@@ -1111,17 +1122,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         el.style.width = '0px';
         el.style.height = '0px';
         el.style.zIndex = '10000';
-        const line = document.createElement('div');
-        line.className = 'line';
-        line.style.position = 'absolute';
-        line.style.left = '0px';
-        line.style.top = '0px';
-        line.style.height = '3px';
-        line.style.width = '0px';
-        line.style.background = ink('purple');
-        line.style.borderRadius = '2px';
-        line.style.transformOrigin = '0 50%';
-        el.appendChild(line);
+        buildArrow(el, ink('purple'), false);
         document.body.appendChild(el);
       }
     };
@@ -1130,8 +1131,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const gd = plotRef.current; if (!gd) return;
       const el = document.getElementById('__drag_dom_purple__') as HTMLDivElement | null;
       if (!el) return;
-      const line = el.querySelector('.line') as HTMLDivElement | null;
-      if (!line) return;
       const p0 = getPixelFromXY?.(baseX, baseY);
       const p1 = getPixelFromXY?.(purpleEndX, purpleEndY);
       if (!p0 || !p1) return;
@@ -1139,46 +1138,14 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const rect = gd.getBoundingClientRect();
       const sx = rect.left + p0.px;
       const sy = rect.top + p0.py;
-      const dx = (rect.left + p1.px) - sx;
-      const dy = (rect.top + p1.py) - sy;
-      const len = Math.hypot(dx, dy);
-      const ang = Math.atan2(dy, dx);
       el.style.left = `${sx}px`;
       el.style.top = `${sy}px`;
-      line.style.width = `${len}px`;
-      line.style.transform = `rotate(${ang}rad)`;
+      placeArrow(el, p0, p1, 3, 0);
     };
 
     const removeDomDragOverlay = () => {
       const el = document.getElementById('__drag_dom_purple__');
       if (el && el.parentElement) el.parentElement.removeChild(el);
-    };
-
-    // Glowing, clickable vector 1 unit outward in +r from selected base
-    const ensureGlowStyles = () => {
-      let style = document.getElementById('__glow_styles__') as HTMLStyleElement | null;
-      if (!style) {
-        style = document.createElement('style');
-        style.id = '__glow_styles__';
-        style.textContent = `
-@keyframes pulseGlow { 0% { box-shadow: 0 0 1.5px 0.5px rgba(0,0,0,0.35), 0 0 3px 1px rgba(0,0,0,0.2); opacity: 0.95; }
-50% { box-shadow: 0 0 3px 1px rgba(0,0,0,0.5), 0 0 6px 2px rgba(0,0,0,0.3); opacity: 1; }
-100% { box-shadow: 0 0 1.5px 0.5px rgba(0,0,0,0.35), 0 0 3px 1px rgba(0,0,0,0.2); opacity: 0.95; } }
-#__glow_dom_vector__ { position: absolute; pointer-events: auto; z-index: 1001; }
-#__glow_dom_vector__ .wrap { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 50%; }
-#__glow_dom_vector__ .line { position: absolute; left: 0; top: -0.75px; height: 1.5px; width: 0; background: rgba(0,0,0,1); border-radius: 0.75px; animation: pulseGlow 1.6s ease-in-out infinite; }
-#__glow_dom_vector__ .head { position: absolute; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 10px solid rgba(0,0,0,1); filter: drop-shadow(0 0 2px rgba(0,0,0,0.5)); }
-/* Grey theta glow styling */
-@keyframes pulseGlowGrey { 0% { box-shadow: 0 0 1.5px 0.5px rgba(120,120,120,0.35), 0 0 3px 1px rgba(120,120,120,0.2); opacity: 0.95; }
-50% { box-shadow: 0 0 3px 1px rgba(120,120,120,0.5), 0 0 6px 2px rgba(120,120,120,0.3); opacity: 1; }
-100% { box-shadow: 0 0 1.5px 0.5px rgba(120,120,120,0.35), 0 0 3px 1px rgba(120,120,120,0.2); opacity: 0.95; } }
-#__glow_dom_theta_vector__ { position: absolute; pointer-events: auto; z-index: 1000; }
-#__glow_dom_theta_vector__ .wrap { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 50%; }
-#__glow_dom_theta_vector__ .line { position: absolute; left: 0; top: -0.75px; height: 1.5px; width: 0; background: rgba(120,120,120,0.95); border-radius: 0.75px; animation: pulseGlowGrey 1.6s ease-in-out infinite; }
-#__glow_dom_theta_vector__ .head { position: absolute; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 10px solid rgba(120,120,120,0.95); filter: drop-shadow(0 0 2px rgba(120,120,120,0.5)); }
-        `;
-        document.head.appendChild(style);
-      }
     };
 
     const startGlowDrag: { r?: () => void; theta?: () => void } = {};
@@ -1190,15 +1157,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         el.style.left = '0px';
         el.style.top = '0px';
         el.style.cursor = 'pointer';
-        const wrap = document.createElement('div');
-        wrap.className = 'wrap';
-        const line = document.createElement('div');
-        line.className = 'line';
-        const head = document.createElement('div');
-        head.className = 'head';
-        wrap.appendChild(line);
-        wrap.appendChild(head);
-        el.appendChild(wrap);
+        el.className = 'glow-overlay';
+        buildArrow(el, ink(GLOW_COLORS.r), true);
         // Anchor overlay to the plot container so it scrolls with it
         const parent = plotRef.current;
         if (parent) {
@@ -1255,30 +1215,11 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           const purpleEndX = bx + dragRef.current.blackVec!.dx * scale;
           const purpleEndY = by + dragRef.current.blackVec!.dy * scale;
           updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
-          // Turn the glow arrow purple while picked, then hide it to avoid double visuals
-          const lineEl = el!.querySelector('.line') as HTMLDivElement | null;
-          const headEl = el!.querySelector('.head') as HTMLDivElement | null;
-          if (lineEl) lineEl.style.background = ink('purple');
-          if (headEl) headEl.style.borderLeftColor = ink('purple');
+          // The dragged copy is shown instead
           el!.style.display = 'none';
         };
         startGlowDrag.r = onGlowMouseDown;
         el.addEventListener('mousedown', onGlowMouseDown, true);
-      } else {
-        // Ensure expected structure exists
-        if (!el.querySelector('.wrap')) {
-          el.innerHTML = '';
-          const wrap = document.createElement('div');
-          wrap.className = 'wrap';
-          const line = document.createElement('div');
-          line.className = 'line';
-          const head = document.createElement('div');
-          head.className = 'head';
-          wrap.appendChild(line);
-          wrap.appendChild(head);
-          el.appendChild(wrap);
-        }
-        el.style.cursor = 'pointer';
       }
     };
 
@@ -1286,32 +1227,12 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const gd = plotRef.current; if (!gd) return;
       const el = document.getElementById('__glow_dom_vector__') as HTMLDivElement | null;
       if (!el) return;
-      const wrap = el.querySelector('.wrap') as HTMLDivElement | null;
-      const line = el.querySelector('.line') as HTMLDivElement | null;
-      const head = el.querySelector('.head') as HTMLDivElement | null;
-      if (!wrap || !line || !head) return;
       const p0 = getPixelFromXY?.(baseX, baseY);
       const p1 = getPixelFromXY?.(endX, endY);
       if (!p0 || !p1) return;
-      const sx = p0.px;
-      const sy = p0.py;
-      const ex = p1.px;
-      const ey = p1.py;
-      const dx = ex - sx;
-      const dy = ey - sy;
-      const len = Math.hypot(dx, dy);
-      const ang = Math.atan2(dy, dx);
-      el.style.left = `${sx}px`;
-      el.style.top = `${sy}px`;
-      wrap.style.transform = `rotate(${ang}rad)`;
-      const headW = 12;
-      line.style.width = `${Math.max(0, len - headW)}px`;
-      line.style.transform = 'none';
-      head.style.left = `${Math.max(0, len - headW)}px`;
-      head.style.top = `-6px`;
-      head.style.transform = 'none';
-      el.dataset.baseX = String(baseX);
-      el.dataset.baseY = String(baseY);
+      el.style.left = `${p0.px}px`;
+      el.style.top = `${p0.py}px`;
+      placeArrow(el, p0, p1, isPhone ? 3 : 2, 6);
     };
 
     const removeGlowOverlay = () => {
@@ -1319,7 +1240,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       if (el && el.parentElement) el.parentElement.removeChild(el);
     };
 
-    // Grey glowing, non-interactive vector at +1 radian from selected base (same r)
+    // Glowing vector at +1 radian from selected base (same r)
     const ensureThetaGlowOverlay = () => {
       let el = document.getElementById('__glow_dom_theta_vector__') as HTMLDivElement | null;
       if (!el) {
@@ -1328,25 +1249,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         el.style.left = '0px';
         el.style.top = '0px';
         el.style.cursor = 'pointer';
-        const wrap = document.createElement('div');
-        wrap.className = 'wrap';
-        const hit = document.createElement('div');
-        hit.className = 'hit';
-        hit.style.position = 'absolute';
-        hit.style.left = '0px';
-        hit.style.top = '-7px';
-        hit.style.height = '14px';
-        hit.style.width = '0px';
-        hit.style.background = 'rgba(0,0,0,0)';
-        hit.style.pointerEvents = 'auto';
-        const line = document.createElement('div');
-        line.className = 'line';
-        const head = document.createElement('div');
-        head.className = 'head';
-        wrap.appendChild(hit);
-        wrap.appendChild(line);
-        wrap.appendChild(head);
-        el.appendChild(wrap);
+        el.className = 'glow-overlay';
+        buildArrow(el, ink(GLOW_COLORS.theta), true);
         const parent = plotRef.current;
         if (parent) {
           parent.style.position = parent.style.position || 'relative';
@@ -1397,45 +1301,12 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           const purpleEndX = bx + uT * scale;
           const purpleEndY = by + vT * scale;
           updateDomDragOverlay(bx, by, purpleEndX, purpleEndY);
-          // Hide the grey theta overlay while dragging to avoid double visuals
+          // Hide the theta overlay while dragging to avoid double visuals
           (el as HTMLDivElement).style.display = 'none';
           ev?.preventDefault();
         };
-        // Allow picking by any part of the arrow: head, line, or hit track
         startGlowDrag.theta = onThetaGlowMouseDown;
         el.addEventListener('mousedown', onThetaGlowMouseDown, true);
-        const wrapEl = el.querySelector('.wrap') as HTMLDivElement | null;
-        const hitEl = el.querySelector('.hit') as HTMLDivElement | null;
-        const lineEl = el.querySelector('.line') as HTMLDivElement | null;
-        const headEl = el.querySelector('.head') as HTMLDivElement | null;
-        if (wrapEl) wrapEl.addEventListener('mousedown', onThetaGlowMouseDown, true);
-        if (hitEl) hitEl.addEventListener('mousedown', onThetaGlowMouseDown, true);
-        if (lineEl) lineEl.addEventListener('mousedown', onThetaGlowMouseDown, true);
-        if (headEl) headEl.addEventListener('mousedown', onThetaGlowMouseDown, true);
-      } else {
-        if (!el.querySelector('.wrap')) {
-          el.innerHTML = '';
-          const wrap = document.createElement('div');
-          wrap.className = 'wrap';
-          const hit = document.createElement('div');
-          hit.className = 'hit';
-          hit.style.position = 'absolute';
-          hit.style.left = '0px';
-          hit.style.top = '-7px';
-          hit.style.height = '14px';
-          hit.style.width = '0px';
-          hit.style.background = 'rgba(0,0,0,0)';
-          hit.style.pointerEvents = 'auto';
-          const line = document.createElement('div');
-          line.className = 'line';
-          const head = document.createElement('div');
-          head.className = 'head';
-          wrap.appendChild(hit);
-          wrap.appendChild(line);
-          wrap.appendChild(head);
-          el.appendChild(wrap);
-        }
-        el.style.cursor = 'pointer';
       }
     };
 
@@ -1443,32 +1314,12 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       const gd = plotRef.current; if (!gd) return;
       const el = document.getElementById('__glow_dom_theta_vector__') as HTMLDivElement | null;
       if (!el) return;
-      const wrap = el.querySelector('.wrap') as HTMLDivElement | null;
-      const hit = el.querySelector('.hit') as HTMLDivElement | null;
-      const line = el.querySelector('.line') as HTMLDivElement | null;
-      const head = el.querySelector('.head') as HTMLDivElement | null;
-      if (!wrap || !line || !head || !hit) return;
       const p0 = getPixelFromXY?.(baseX, baseY);
       const p1 = getPixelFromXY?.(endX, endY);
       if (!p0 || !p1) return;
-      const sx = p0.px;
-      const sy = p0.py;
-      const ex = p1.px;
-      const ey = p1.py;
-      const dx = ex - sx;
-      const dy = ey - sy;
-      const len = Math.hypot(dx, dy);
-      const ang = Math.atan2(dy, dx);
-      el.style.left = `${sx}px`;
-      el.style.top = `${sy}px`;
-      wrap.style.transform = `rotate(${ang}rad)`;
-      const headW = 12;
-      hit.style.width = `${Math.max(0, len)}px`;
-      line.style.width = `${Math.max(0, len - headW)}px`;
-      line.style.transform = 'none';
-      head.style.left = `${Math.max(0, len - headW)}px`;
-      head.style.top = `-6px`;
-      head.style.transform = 'none';
+      el.style.left = `${p0.px}px`;
+      el.style.top = `${p0.py}px`;
+      placeArrow(el, p0, p1, isPhone ? 3 : 2, 6);
     };
 
     const removeThetaGlowOverlay = () => {
@@ -1700,13 +1551,9 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         } else {
           // Cancel: keep overlays visible and selection unchanged. Restore overlays to original locations.
           try {
-            // Restore black r+1 glow overlay
+            // Restore the r+1 glow overlay
             const el = document.getElementById('__glow_dom_vector__') as HTMLDivElement | null;
             if (el) {
-              const lineEl = el.querySelector('.line') as HTMLDivElement | null;
-              const headEl = el.querySelector('.head') as HTMLDivElement | null;
-              if (lineEl) lineEl.style.background = ink('black');
-              if (headEl) headEl.style.borderLeftColor = ink('black');
               el.style.display = '';
             }
             if (selectedIndex !== null) {
@@ -1734,7 +1581,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
             }
           } catch { /* best effort: only affects highlighting */ }
           try {
-            // Restore gray theta+1 glow overlay
+            // Restore the theta+1 glow overlay
             const elT = document.getElementById('__glow_dom_theta_vector__') as HTMLDivElement | null;
             if (elT) {
               elT.style.display = '';
@@ -1830,14 +1677,14 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           return nearest;
         },
         selectPoint: (index) => { if (index !== selectedIndex) selectPoint(index); },
-        startDrag: (kind) => startGlowDrag[kind]?.(),
+        startDrag: (kind) => { startGlowDrag[kind]?.(); setDragging(kind); },
         moveDrag: (base) => onMouseMove({ clientX: base.x, clientY: base.y }),
-        endDrag: onMouseUp,
+        endDrag: () => { onMouseUp(); setDragging(null); },
       };
     }
 
     const onResize = () => Plotly.Plots.resize(plotRef.current!);
-    // Show or remove the glowing +r vector overlay and +1 radian grey overlay based on selection
+    // Show or remove the glowing +r vector overlay and +1 radian overlay based on selection
     // Track which underlying vector annotation we hide so we can restore it on cleanup
 
     if (selectedIndex !== null) {
@@ -1873,7 +1720,6 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           }
         } catch { /* best effort: only affects highlighting */ }
       } else {
-      ensureGlowStyles();
       ensureGlowOverlay();
       const theta0 = Theta[selectedIndex];
       const rSel = R[selectedIndex];
@@ -1908,7 +1754,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         }
       }
       }
-      // Grey theta overlay at exact (r, theta+1) with field vector there (skip when suppressed for this selection)
+      // Theta overlay at exact (r, theta+1) with field vector there (skip when suppressed for this selection)
       if (glowSuppressedSelectionIdxRef.current !== selectedIndex) {
       ensureThetaGlowOverlay();
       {
@@ -1933,6 +1779,10 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
     } else {
       removeGlowOverlay();
       removeThetaGlowOverlay();
+    }
+    if (isPhone) {
+      const glowNames = getGlows().map(({ kind }) => `glow-${kind}`);
+      setShownNames([...new Set([...arrowColors.values(), ...glowNames])].join(' '));
     }
     window.addEventListener('resize', onResize);
     return () => {
@@ -2084,6 +1934,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         }
         info={selectedInfo}
         derivative={diffInfo}
+        shownNames={shownNames}
+        dragging={dragging}
         isOuter={selectedInfo?.r === maxRadius}
         maxLength={maxRadius} // the field's length equals r
         sliders={[
@@ -2235,12 +2087,12 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
                       <span className="text-gray-800">Base field vector (black)</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'black' }} />
-                      <span className="text-gray-800">Glow r+1 (black glow)</span>
+                      <span className="inline-block w-3 h-3 rounded" style={{ background: GLOW_COLORS.r }} />
+                      <span className="text-gray-800">Glow r+1 (orange glow)</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded" style={{ background: 'gray' }} />
-                      <span className="text-gray-800">Glow θ+1 (grey glow)</span>
+                      <span className="inline-block w-3 h-3 rounded" style={{ background: GLOW_COLORS.theta }} />
+                      <span className="text-gray-800">Glow θ+1 (green glow)</span>
                     </div>
                   </div>
                 </div>

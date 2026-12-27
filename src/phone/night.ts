@@ -1,4 +1,5 @@
 import { createContext, useEffect, useState } from 'react';
+import { GLOW_COLORS } from '../glowArrow';
 
 export const NIGHT_BACKGROUND = '#111827';
 
@@ -12,6 +13,8 @@ export const NIGHT_COLORS: Record<string, string> = {
   'blue': '#60a5fa',
   'rgba(0,0,255,0.6)': 'rgba(96,165,250,0.7)',
   'purple': '#c084fc',
+  [GLOW_COLORS.r]: '#ffa62b',
+  [GLOW_COLORS.theta]: '#4ade80',
 };
 
 type Colored = { color?: unknown; arrowcolor?: unknown };
