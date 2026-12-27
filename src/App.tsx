@@ -1250,7 +1250,12 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       }
       
       ev.preventDefault();
-      const comp = nearRed ? 'red' : 'blue';
+      startComponentDrag(nearRed ? 'red' : 'blue');
+    };
+    // Picks up the selected point's vector by its red or blue arrow
+    const startComponentDrag = (comp: 'red' | 'blue') => {
+      const endpoints = getSelectedComponentEndpoints();
+      if (!endpoints) return;
       const r0 = R[selectedIndex!];
       const theta0Rad = Theta[selectedIndex!];
       dragRef.current = { active: true, component: comp, line: null, r0, theta0Rad, currentR: r0, currentThetaRad: theta0Rad, overlayAdded: false };
@@ -1828,6 +1833,19 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         dragRef.current.currentR = rUse;
         dragRef.current.currentThetaRad = ang;
       }
+      if (isPhone) {
+        // Settle visibly on a nearby point, since the finger hides where the vector is
+        let near = -1; let nearest = PHONE_SNAP;
+        for (let i = 0; i < grid.X.length; i++) {
+          const distance = Math.hypot(grid.X[i] - nx, grid.Y[i] - ny);
+          if (distance < nearest) { nearest = distance; near = i; }
+        }
+        if (near !== -1) {
+          nx = grid.X[near]; ny = grid.Y[near];
+          dragRef.current.currentR = grid.R[near];
+          dragRef.current.currentThetaRad = grid.ThetaRad[near];
+        }
+      }
       // Ensure DOM overlay (but do not spam Plotly restyles during drag)
       ensureDomDragOverlay();
       const purpleEndX = nx + dragRef.current.blackVec!.dx * scale;
@@ -1942,7 +1960,9 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       } else {
         // Only persist preserved copies if a glow drop landed exactly at the original selected dot
         // Skip preserved copy creation for special yellow dot mode - we just want to select the target dot
-        if (dragRef.current.blackVec && (!isGlowDrag || droppedAtBase)) {
+        // On phones, putting the vector back on its own point changes nothing
+        const putBack = isPhone && !isGlowDrag && bestIdx === selectedIndex;
+        if (dragRef.current.blackVec && (!isGlowDrag || droppedAtBase) && !putBack) {
         const baseX = bestIdx !== -1 ? X[bestIdx] : tx;
         const baseY = bestIdx !== -1 ? Y[bestIdx] : ty;
         const base = { x: baseX, y: baseY };
@@ -2134,6 +2154,11 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
 
     if (isPhone) {
       touchApiRef.current = {
+        arrows: () => {
+          const ends = getSelectedComponentEndpoints();
+          if (!ends) return [];
+          return (['red', 'blue'] as const).map((kind) => ({ kind, base: toScreen(ends.base), tip: toScreen(ends[kind]) }));
+        },
         glows: () => getGlows().map(({ kind, base, tip }) => ({ kind, base: toScreen(base), tip: toScreen(tip) })),
         pointNear: (at, reach) => {
           let nearest: number | null = null;
@@ -2146,7 +2171,10 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           return nearest;
         },
         selectPoint: (index) => { if (index !== selectedIndex) selectPoint(index); },
-        startDrag: (kind) => startGlowDrag[kind]?.(),
+        startDrag: (kind) => {
+          if (kind === 'red' || kind === 'blue') startComponentDrag(kind);
+          else startGlowDrag[kind]?.();
+        },
         moveDrag: (base) => onMouseMove({ clientX: base.x, clientY: base.y }),
         endDrag: onMouseUp,
       };

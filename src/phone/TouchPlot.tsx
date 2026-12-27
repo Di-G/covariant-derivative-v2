@@ -2,13 +2,15 @@ import { useEffect, useRef, type MutableRefObject, type PointerEvent, type RefOb
 
 type Point = { x: number; y: number };
 export type GlowKind = 'r' | 'theta';
+export type VectorKind = GlowKind | 'red' | 'blue';
 
 // What the plot lets fingers do. All positions are in screen pixels.
 export type PlotTouchApi = {
   glows(): { kind: GlowKind; base: Point; tip: Point }[];
+  arrows(): { kind: 'red' | 'blue'; base: Point; tip: Point }[];
   pointNear(at: Point, reach: number): number | null;
   selectPoint(index: number): void;
-  startDrag(kind: GlowKind): void;
+  startDrag(kind: VectorKind): void;
   moveDrag(base: Point): void;
   endDrag(): void;
 };
@@ -17,12 +19,14 @@ export type PlotTouchApi = {
 export type ViewChange = { scale: number; x: number; y: number };
 
 type Gesture =
-  | { type: 'press'; from: Point; glow: { kind: GlowKind; base: Point } | null }
+  | { type: 'press'; from: Point; vector: { kind: VectorKind; base: Point } | null }
   | { type: 'vector'; from: Point; base: Point }
   | { type: 'move'; from: Point; start: ViewChange }
   | { type: 'pinch'; distance: number; anchor: Point; start: ViewChange };
 
 const GLOW_REACH = 28;
+// Smaller, so that these arrows don't get in the way of a glowing vector next to them
+const ARROW_REACH = 20;
 const POINT_REACH = 30;
 const MOVE_START = 7;
 const UNCHANGED: ViewChange = { scale: 1, x: 0, y: 0 };
@@ -37,7 +41,7 @@ const distanceToLine = (p: Point, a: Point, b: Point) => {
   return distanceOf(p, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
 };
 
-// One finger drags a glowing vector or moves the plot, two fingers zoom, a tap picks a point.
+// One finger drags a glowing vector or a red or blue arrow, or moves the plot, two fingers zoom, a tap picks a point.
 // The plot is drawn twice as wide and high as what is shown, so moving it reveals ready-drawn parts.
 export function TouchPlot({ plotRef, api, onSize, limitScale, onViewChange, className }: {
   plotRef: RefObject<HTMLDivElement>;
@@ -105,10 +109,14 @@ export function TouchPlot({ plotRef, api, onSize, limitScale, onViewChange, clas
       startPinch();
       return;
     }
-    const nearest = (api.current?.glows() ?? [])
-      .map((glow) => ({ ...glow, distance: distanceToLine(at, glow.base, glow.tip) }))
-      .sort((a, b) => a.distance - b.distance)[0];
-    gesture.current = { type: 'press', from: at, glow: nearest && nearest.distance <= GLOW_REACH ? nearest : null };
+    const vectors = [
+      ...(api.current?.glows() ?? []).map((glow) => ({ ...glow, reach: GLOW_REACH })),
+      ...(api.current?.arrows() ?? []).map((arrow) => ({ ...arrow, reach: ARROW_REACH })),
+    ];
+    const nearest = vectors
+      .map((vector) => ({ ...vector, closeness: distanceToLine(at, vector.base, vector.tip) / vector.reach }))
+      .sort((a, b) => a.closeness - b.closeness)[0];
+    gesture.current = { type: 'press', from: at, vector: nearest && nearest.closeness <= 1 ? nearest : null };
   };
 
   const handleMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -120,9 +128,9 @@ export function TouchPlot({ plotRef, api, onSize, limitScale, onViewChange, clas
 
     if (g.type === 'press') {
       if (distanceOf(at, g.from) < MOVE_START) return;
-      if (g.glow) {
-        api.current?.startDrag(g.glow.kind);
-        g = { type: 'vector', from: g.from, base: g.glow.base };
+      if (g.vector) {
+        api.current?.startDrag(g.vector.kind);
+        g = { type: 'vector', from: g.from, base: g.vector.base };
       } else {
         g = { type: 'move', from: g.from, start: change.current };
       }
