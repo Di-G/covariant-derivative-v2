@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Show hand cursor over Plotly annotations (red/blue component arrows) */
+.js-plotly-plot .annotation,
+.js-plotly-plot g.annotation,
+.js-plotly-plot .annotation-layer .annotation,
+.js-plotly-plot .annotation-layer g.annotation {
+  cursor: pointer;
+}
+
+/* Ensure the cursor is a hand over the arrow line and head */
+.js-plotly-plot .annotation-layer .arrow,
+.js-plotly-plot .annotation-layer .arrowhead,
+.js-plotly-plot .annotation-layer path.arrow,
+.js-plotly-plot .annotation-layer path.arrowhead {
+  cursor: pointer;
+}
