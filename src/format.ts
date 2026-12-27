@@ -27,3 +27,6 @@ export function formatThetaPi(thetaRad: number): string {
   const coeff = n === 1 ? 'π' : `${n}π`;
   return `${coeff}/${d}`;
 }
+
+// Avoids showing "-0.000"
+export const formatValue = (value: number) => (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);

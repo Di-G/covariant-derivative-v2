@@ -5,6 +5,9 @@ import { PhoneApp } from './phone/PhoneApp';
 import { TouchPlot, type GlowKind, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';
 import { DragHint } from './DragHint';
 import { GLOW_COLORS, buildArrow, placeArrow } from './glowArrow';
+import { PageSwitch } from './PageSwitch';
+import { usePage } from './usePage';
+import { CartesianPage, type PageProps } from './cartesian/CartesianPage';
 import { useIsPhone } from './phone/useIsPhone';
 import { NIGHT_BACKGROUND, NIGHT_COLORS, paintForNight, useNight } from './phone/night';
 
@@ -43,13 +46,16 @@ const PHONE_SNAP = 0.35;
 // Starts afresh when the window changes between the two layouts
 export default function App() {
   const isPhone = useIsPhone();
-  return <Visualizer key={isPhone ? 'phone' : 'computer'} isPhone={isPhone} />;
+  const page = usePage();
+  const [night, setNight] = useNight(isPhone);
+  const PageView = page === 'polar' ? PolarPage : CartesianPage;
+  return <PageView key={isPhone ? 'phone' : 'computer'} isPhone={isPhone} night={night} setNight={setNight} />;
 }
 
-function Visualizer({ isPhone }: { isPhone: boolean }) {
+function PolarPage({ isPhone, night, setNight }: PageProps) {
+  useEffect(() => { document.title = 'Covariant Derivative'; }, []);
   const plotRef = useRef<PlotDiv | null>(null);
   const initializedRef = useRef<boolean>(false);
-  const [night, setNight] = useNight(isPhone);
   // For the key: the names of what is drawn on the plot now, and the glowing vector being dragged
   const [shownNames, setShownNames] = useState<string>('');
   const [dragging, setDragging] = useState<GlowKind | null>(null);
@@ -1980,9 +1986,12 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
   return (
     <div className="min-h-screen bg-white text-gray-900">
       <div className="max-w-6xl mx-auto p-4">
-        <h2 className="text-xl font-semibold mb-3">
-          Vector Field on Parametric Grid: V{superscript('r')} = r sin(θ), V{superscript('θ')} = cos(θ)
-        </h2>
+        <div className="mb-3 flex items-center justify-between gap-4">
+          <h2 className="text-xl font-semibold">
+            Vector Field on Parametric Grid: V{superscript('r')} = r sin(θ), V{superscript('θ')} = cos(θ)
+          </h2>
+          <PageSwitch className="px-4 py-[3px] text-sm" />
+        </div>
         <div className="bg-blue-50 border border-blue-200 rounded p-3 mb-2 text-sm">
           <strong>Parametric Grid:</strong> Parameter lines (r, θ) are mapped through the polar transform, forming a rectangular mesh in Cartesian space.
         </div>

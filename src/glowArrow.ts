@@ -14,7 +14,11 @@ export const placeArrow = (el: HTMLElement, from: Pixel, to: Pixel, thickness: n
   const dx = to.px - from.px;
   const dy = to.py - from.py;
   const length = Math.hypot(dx, dy);
-  if (length === 0) return;
+  if (length === 0) {
+    // A zero vector is a dot
+    el.querySelector('.arrow')?.setAttribute('d', 'M-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0');
+    return;
+  }
   const headLength = Math.min(11, length);
   const shaftEnd = length - headLength;
   const shaftStart = Math.min(gap, shaftEnd);

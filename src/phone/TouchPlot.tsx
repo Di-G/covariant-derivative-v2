@@ -4,11 +4,11 @@ type Point = { x: number; y: number };
 export type GlowKind = 'r' | 'theta';
 
 // What the plot lets fingers do. All positions are in screen pixels.
-export type PlotTouchApi = {
-  glows(): { kind: GlowKind; base: Point; tip: Point }[];
+export type PlotTouchApi<Kind extends string = GlowKind> = {
+  glows(): { kind: Kind; base: Point; tip: Point }[];
   pointNear(at: Point, reach: number): number | null;
   selectPoint(index: number): void;
-  startDrag(kind: GlowKind): void;
+  startDrag(kind: Kind): void;
   moveDrag(base: Point): void;
   endDrag(): void;
 };
@@ -16,8 +16,8 @@ export type PlotTouchApi = {
 // How the drawn plot is shifted and scaled while fingers are moving it
 export type ViewChange = { scale: number; x: number; y: number };
 
-type Gesture =
-  | { type: 'press'; from: Point; glow: { kind: GlowKind; base: Point } | null }
+type Gesture<Kind> =
+  | { type: 'press'; from: Point; glow: { kind: Kind; base: Point } | null }
   | { type: 'vector'; from: Point; base: Point }
   | { type: 'move'; from: Point; start: ViewChange }
   | { type: 'pinch'; distance: number; anchor: Point; start: ViewChange };
@@ -39,9 +39,9 @@ const distanceToLine = (p: Point, a: Point, b: Point) => {
 
 // One finger drags a glowing vector or moves the plot, two fingers zoom, a tap picks a point.
 // The plot is drawn twice as wide and high as what is shown, so moving it reveals ready-drawn parts.
-export function TouchPlot({ plotRef, api, onSize, limitScale, onViewChange, className }: {
+export function TouchPlot<Kind extends string>({ plotRef, api, onSize, limitScale, onViewChange, className }: {
   plotRef: RefObject<HTMLDivElement>;
-  api: MutableRefObject<PlotTouchApi | null>;
+  api: MutableRefObject<PlotTouchApi<Kind> | null>;
   onSize: (width: number, height: number) => void;
   limitScale: (scale: number) => number;
   onViewChange: (change: ViewChange) => void;
@@ -49,7 +49,7 @@ export function TouchPlot({ plotRef, api, onSize, limitScale, onViewChange, clas
 }) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const fingers = useRef(new Map<number, Point>());
-  const gesture = useRef<Gesture | null>(null);
+  const gesture = useRef<Gesture<Kind> | null>(null);
   const change = useRef<ViewChange>(UNCHANGED);
 
   useEffect(() => {
