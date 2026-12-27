@@ -4,6 +4,7 @@ import { formatThetaPi } from './format';
 import { PhoneApp } from './phone/PhoneApp';
 import { TouchPlot, type PlotTouchApi, type ViewChange } from './phone/TouchPlot';
 import { useIsPhone } from './phone/useIsPhone';
+import { NIGHT_BACKGROUND, NIGHT_COLORS, paintForNight, useNight } from './phone/night';
 
 function linspace(start: number, end: number, num: number): number[] {
   if (num === 1) return [start];
@@ -46,6 +47,7 @@ export default function App() {
 function Visualizer({ isPhone }: { isPhone: boolean }) {
   const plotRef = useRef<PlotDiv | null>(null);
   const initializedRef = useRef<boolean>(false);
+  const [night, setNight] = useNight(isPhone);
 
   const [scale, setScale] = useState<number>(0.3);
   const [densityIdx, setDensityIdx] = useState<number>(3);
@@ -972,6 +974,13 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       }
     }
 
+    if (night) {
+      paintForNight([...data, ...annotations]);
+      layout.plot_bgcolor = NIGHT_BACKGROUND;
+      layout.paper_bgcolor = NIGHT_BACKGROUND;
+      for (const axis of [layout.xaxis!, layout.yaxis!]) axis.zerolinecolor = '#9ca3af';
+    }
+
     if (!initialRangesRef.current) {
       initialRangesRef.current = { x: [-plotLimit, plotLimit], y: [-plotLimit, plotLimit] };
     }
@@ -1063,6 +1072,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       return { px, py };
     };
 
+    const ink = (color: string) => (night && NIGHT_COLORS[color]) || color;
+
     const updateDragOverlay = (x: number, y: number) => {
       if (isPhone) return; // redrawing the plot here would make the finger lag
       const gd = plotRef.current; if (!gd) return;
@@ -1107,7 +1118,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         line.style.top = '0px';
         line.style.height = '3px';
         line.style.width = '0px';
-        line.style.background = 'purple';
+        line.style.background = ink('purple');
         line.style.borderRadius = '2px';
         line.style.transformOrigin = '0 50%';
         el.appendChild(line);
@@ -1247,8 +1258,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
           // Turn the glow arrow purple while picked, then hide it to avoid double visuals
           const lineEl = el!.querySelector('.line') as HTMLDivElement | null;
           const headEl = el!.querySelector('.head') as HTMLDivElement | null;
-          if (lineEl) lineEl.style.background = 'purple';
-          if (headEl) headEl.style.borderLeftColor = 'purple';
+          if (lineEl) lineEl.style.background = ink('purple');
+          if (headEl) headEl.style.borderLeftColor = ink('purple');
           el!.style.display = 'none';
         };
         startGlowDrag.r = onGlowMouseDown;
@@ -1668,14 +1679,14 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         try {
           const idx = glowHiddenIdxRef.current;
           if (idx !== null && plotRef.current) {
-            setArrowColor(plotRef.current, idx, 'rgba(50,50,50,0.8)');
+            setArrowColor(plotRef.current, idx, ink('rgba(50,50,50,0.8)'));
             glowHiddenIdxRef.current = null;
           }
         } catch { /* best effort: only affects highlighting */ }
           try {
             const idxT = thetaGlowHiddenIdxRef.current;
             if (idxT !== null && plotRef.current) {
-              setArrowColor(plotRef.current, idxT, 'rgba(50,50,50,0.8)');
+              setArrowColor(plotRef.current, idxT, ink('rgba(50,50,50,0.8)'));
               thetaGlowHiddenIdxRef.current = null;
             }
           } catch { /* best effort: only affects highlighting */ }
@@ -1694,8 +1705,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
             if (el) {
               const lineEl = el.querySelector('.line') as HTMLDivElement | null;
               const headEl = el.querySelector('.head') as HTMLDivElement | null;
-              if (lineEl) lineEl.style.background = 'black';
-              if (headEl) headEl.style.borderLeftColor = 'black';
+              if (lineEl) lineEl.style.background = ink('black');
+              if (headEl) headEl.style.borderLeftColor = ink('black');
               el.style.display = '';
             }
             if (selectedIndex !== null) {
@@ -1857,7 +1868,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         try {
           const idx = glowHiddenIdxRef.current;
           if (idx !== null && plotRef.current) {
-            setArrowColor(plotRef.current, idx, 'rgba(50,50,50,0.8)');
+            setArrowColor(plotRef.current, idx, ink('rgba(50,50,50,0.8)'));
             glowHiddenIdxRef.current = null;
           }
         } catch { /* best effort: only affects highlighting */ }
@@ -1944,18 +1955,18 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
       // Restore hidden underlying vector arrow color
       try {
         if (glowHiddenIdxRef.current !== null) {
-          setArrowColor(plotDiv, glowHiddenIdxRef.current, 'rgba(50,50,50,0.8)');
+          setArrowColor(plotDiv, glowHiddenIdxRef.current, ink('rgba(50,50,50,0.8)'));
           glowHiddenIdxRef.current = null;
         }
       } catch { /* best effort: only affects highlighting */ }
       try {
         if (thetaGlowHiddenIdxRef.current !== null) {
-          setArrowColor(plotDiv, thetaGlowHiddenIdxRef.current, 'rgba(50,50,50,0.8)');
+          setArrowColor(plotDiv, thetaGlowHiddenIdxRef.current, ink('rgba(50,50,50,0.8)'));
           thetaGlowHiddenIdxRef.current = null;
         }
       } catch { /* best effort: only affects highlighting */ }
     };
-  }, [scale, density, maxRadius, selectedIndex, panEnabled, preservedCopies, preservedSelections, diffInfo, isPhone, phoneSize]);
+  }, [scale, density, maxRadius, selectedIndex, panEnabled, preservedCopies, preservedSelections, diffInfo, isPhone, phoneSize, night]);
 
   // Purge on unmount only
   useEffect(() => {
@@ -2068,7 +2079,7 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
             onSize={updatePhoneSize}
             limitScale={limitScale}
             onViewChange={changeView}
-            className="h-[min(100vw,54dvh)] w-full shrink-0 border-b border-gray-200 landscape:h-full landscape:w-1/2 landscape:border-b-0 landscape:border-r"
+            className="h-[min(100vw,54dvh)] w-full shrink-0 border-b border-gray-200 dark:border-gray-700 landscape:h-full landscape:w-1/2 landscape:border-b-0 landscape:border-r"
           />
         }
         info={selectedInfo}
@@ -2082,6 +2093,8 @@ function Visualizer({ isPhone }: { isPhone: boolean }) {
         ]}
         keepHistory={keepHistory}
         onKeepHistory={setKeepHistory}
+        night={night}
+        onNight={setNight}
         onTryAgain={dragAgain}
         onClear={clearAll}
         onZoom={(factor) => zoom(limitScale(factor))}

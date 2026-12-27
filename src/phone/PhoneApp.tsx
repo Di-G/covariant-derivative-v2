@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Equal, Info, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { formatThetaPi } from '../format';
+import { NIGHT_COLORS, NightContext } from './night';
 
 type SelectedInfo = { r: number; theta: number; x: number; y: number; Vr: number; Vtheta: number; physical: number };
 
@@ -31,11 +32,16 @@ const TABS = [
 const Vr = () => <>V<sup>r</sup></>;
 const Vtheta = () => <>V<sup>θ</sup></>;
 const Gamma = ({ up, down }: { up: string; down: string }) => <>Γ<sup>{up}</sup><sub>{down}</sub></>;
+// At night the black arrows are drawn in white
+const useBlackName = () => (useContext(NightContext) ? 'white' : 'black');
+const NIGHT_VARIABLES = Object.fromEntries(
+  ['black', 'red', 'blue', 'purple'].map((color) => [`--night-${color}`, NIGHT_COLORS[color]]),
+) as CSSProperties;
 const Swatch = ({ color }: { color: string }) => (
-  <span aria-hidden className="inline-block h-[3px] w-5 shrink-0 rounded" style={{ background: color }} />
+  <span aria-hidden className="inline-block h-[3px] w-5 shrink-0 rounded" style={{ background: `var(--night-${color.replace('#', '')}, ${color})` }} />
 );
 const PlainButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-  <button type="button" onClick={onClick} className="min-h-[40px] flex-1 touch-manipulation rounded-lg border border-gray-300 px-3 text-sm">
+  <button type="button" onClick={onClick} className="min-h-[40px] flex-1 touch-manipulation rounded-lg border border-gray-300 dark:border-gray-600 px-3 text-sm">
     {children}
   </button>
 );
@@ -45,7 +51,7 @@ const PlotButton = ({ label, onClick, children }: { label: string; onClick: () =
     type="button"
     aria-label={label}
     onClick={onClick}
-    className="flex h-9 w-10 touch-manipulation items-center justify-center border-l border-gray-200 first:border-l-0"
+    className="flex h-9 w-10 touch-manipulation items-center justify-center border-l border-gray-200 dark:border-gray-700 first:border-l-0"
   >
     {children}
   </button>
@@ -56,7 +62,7 @@ const VIRIDIS = ['#440154', '#48186a', '#472d7b', '#424086', '#3b528b', '#33638d
   '#1fa088', '#28ae80', '#3fbc73', '#5ec962', '#84d44b', '#addc30', '#d8e219', '#fde725'];
 
 const ColorScale = ({ min, max }: { min: number; max: number }) => (
-  <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-4 py-1.5 text-xs text-gray-600">
+  <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 dark:border-gray-700 px-4 py-1.5 text-xs text-gray-600 dark:text-gray-400">
     <span>Point colour = length |V|</span>
     <span className="font-mono">{min}</span>
     <span aria-hidden data-color-scale className="h-2.5 flex-1 rounded" style={{ background: `linear-gradient(to right, ${VIRIDIS.join(', ')})` }} />
@@ -64,25 +70,40 @@ const ColorScale = ({ min, max }: { min: number; max: number }) => (
   </div>
 );
 
-const ComponentRow = ({ color, name, value }: { color: string; name: ReactNode; value: string }) => (
+const ComponentRow = ({ color, name, how, value }: { color: string; name: ReactNode; how?: ReactNode; value: string }) => (
   <div className="flex items-center gap-2 py-1">
-    <Swatch color={color} /><span className="flex-1 text-gray-600">{name}</span><span className="font-mono">{value}</span>
+    <Swatch color={color} /><span className="flex-1 text-gray-600 dark:text-gray-400">{name}{how && <span className="block text-xs">{how}</span>}</span><span className="font-mono">{value}</span>
   </div>
 );
 
-const Selected = ({ info, isOuter }: { info: SelectedInfo; isOuter: boolean }) => (
-  <>
-    <p className="mb-2 rounded-lg bg-blue-50 px-3 py-2">
-      {isOuter
-        ? <>Drag the <b>grey</b> glowing vector to your point for ∇<sub>θ</sub>. For ∇<sub>r</sub>, pick a point on an inner circle.</>
-        : <>Drag a glowing vector to your point: <b>black</b> for ∇<sub>r</sub>, <b>grey</b> for ∇<sub>θ</sub>.</>}
-    </p>
-    <ComponentRow color="red" name={<>Radial component <Vr /></>} value={info.Vr.toFixed(3)} />
-    <ComponentRow color="blue" name={<>Tangential component <Vtheta /></>} value={info.Vtheta.toFixed(3)} />
-    <ComponentRow color="transparent" name={<>Tangential length |<Vtheta />|·r</>} value={info.physical.toFixed(3)} />
-    <ComponentRow color="black" name="Length |V|" value={Math.hypot(info.Vr, info.physical).toFixed(3)} />
-  </>
-);
+const Selected = ({ info, isOuter }: { info: SelectedInfo; isOuter: boolean }) => {
+  const black = useBlackName();
+  const blackArrow = black[0].toUpperCase() + black.slice(1);
+  const length = (value: number) => Math.abs(value).toFixed(3);
+  return (
+    <>
+      <p className="mb-2 rounded-lg bg-blue-50 dark:bg-blue-950 px-3 py-2">
+        {isOuter
+          ? <>Drag the <b>grey</b> glowing vector to your point for ∇<sub>θ</sub>. For ∇<sub>r</sub>, pick a point on an inner circle.</>
+          : <>Drag a glowing vector to your point: <b>{black}</b> for ∇<sub>r</sub>, <b>grey</b> for ∇<sub>θ</sub>.</>}
+      </p>
+      <ComponentRow color="red" name={<>Radial component <Vr /></>} value={info.Vr.toFixed(3)} />
+      <ComponentRow color="blue" name={<>Tangential component <Vtheta /></>} value={info.Vtheta.toFixed(3)} />
+      <ComponentRow
+        color="blue"
+        name="Blue arrow's length"
+        how={<>|<Vtheta />| × r = {length(info.Vtheta)} × {info.r}</>}
+        value={length(info.physical)}
+      />
+      <ComponentRow
+        color="black"
+        name={`${blackArrow} arrow's length |V|`}
+        how={<>√(red² + blue²) = √({length(info.Vr)}² + {length(info.physical)}²)</>}
+        value={Math.hypot(info.Vr, info.physical).toFixed(3)}
+      />
+    </>
+  );
+};
 
 // Each covariant derivative as "plain change + Γ part"
 const WORKING = [
@@ -125,18 +146,18 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
   const show = (value: number) => (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);
   return (
     <>
-      <h2 className="mb-1 text-[15px] font-semibold text-orange-700">Covariant derivative along {along}</h2>
+      <h2 className="mb-1 text-[15px] font-semibold text-orange-700 dark:text-orange-400">Covariant derivative along {along}</h2>
       {rows.map((row, i) => (
-        <div key={i} className="mb-2 rounded-lg border border-gray-200 px-3 py-2">
+        <div key={i} className="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
           <div className="flex items-baseline justify-between text-base">
             <span>∇<sub>{along}</sub> {row.name} = <b className="font-mono">{show(row.result)}</b></span>
-            {row.matches && <span className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-700">Matches formula</span>}
+            {row.matches && <span className="rounded bg-green-100 dark:bg-green-900 px-2 py-0.5 text-xs text-green-700 dark:text-green-300">Matches formula</span>}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-gray-600">
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-gray-600 dark:text-gray-400">
             <Swatch color={row.movedColor} />moved {show(row.moved)} − <Swatch color={row.hereColor} />here {show(row.here)}
           </div>
-          <div className="text-xs text-gray-600">Formula: {row.formula}{row.formula !== '0' && <> = {show(row.expected)}</>}</div>
-          <div className="text-xs text-gray-600">
+          <div className="text-xs text-gray-600 dark:text-gray-400">Formula: {row.formula}{row.formula !== '0' && <> = {show(row.expected)}</>}</div>
+          <div className="text-xs text-gray-600 dark:text-gray-400">
             Plain change ∂<sub>{along}</sub> {row.name}: {show(working[i].change(info.r, info.theta))}; Γ part: {show(working[i].gamma(info.r, info.theta))}
           </div>
         </div>
@@ -146,7 +167,7 @@ const DerivativeResult = ({ d, info }: { d: Derivative; info: SelectedInfo }) =>
 };
 
 const Explanation = ({ mode }: { mode: Derivative['mode'] }) => (
-  <div className="mt-3 space-y-2 text-gray-600">
+  <div className="mt-3 space-y-2 text-gray-600 dark:text-gray-400">
     <p>
       {mode === 'r'
         ? <>You brought the vector from r + 1 inwards along the same line, keeping it parallel to itself.</>
@@ -161,7 +182,7 @@ const Explanation = ({ mode }: { mode: Derivative['mode'] }) => (
   </div>
 );
 
-export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, keepHistory, onKeepHistory, onTryAgain, onClear, onZoom, onResetView }: {
+export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, keepHistory, onKeepHistory, night, onNight, onTryAgain, onClear, onZoom, onResetView }: {
   plot: ReactNode;
   info: SelectedInfo | null;
   derivative: Derivative | null;
@@ -170,6 +191,8 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
   sliders: Slider[];
   keepHistory: boolean;
   onKeepHistory: (on: boolean) => void;
+  night: boolean;
+  onNight: (on: boolean) => void;
   onTryAgain: () => void;
   onClear: () => void;
   onZoom: (factor: number) => void;
@@ -180,13 +203,17 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
   useEffect(() => { if (info) setTab('result'); }, [info, derivative?.mode]);
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-white text-gray-900">
-      <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 py-1.5 pl-4 pr-2">
+    <NightContext.Provider value={night}>
+    <div
+      className={`flex h-[100dvh] flex-col overflow-hidden ${night ? 'dark bg-gray-900 text-gray-100' : 'bg-white text-gray-900'}`}
+      style={night ? NIGHT_VARIABLES : undefined}
+    >
+      <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 dark:border-gray-700 py-1.5 pl-4 pr-2">
         <h1 className="flex-1 text-[13px] font-semibold leading-tight">
           Covariant Derivative<br />
-          <span className="whitespace-nowrap font-normal text-gray-600"><Vr /> = r sin(θ), <Vtheta /> = cos(θ)</span>
+          <span className="whitespace-nowrap font-normal text-gray-600 dark:text-gray-400"><Vr /> = r sin(θ), <Vtheta /> = cos(θ)</span>
         </h1>
-        <div className="flex overflow-hidden rounded-xl border border-gray-200 text-gray-700">
+        <div className="flex overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300">
           <PlotButton label="Zoom out" onClick={() => onZoom(1 / 1.25)}><Minus className="h-4 w-4" /></PlotButton>
           <PlotButton label="Zoom in" onClick={() => onZoom(1.25)}><Plus className="h-4 w-4" /></PlotButton>
           <PlotButton label="Reset zoom and position" onClick={onResetView}><RotateCcw className="h-4 w-4" /></PlotButton>
@@ -202,12 +229,12 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
               <>
                 {!info && (
                   <>
-                    <p className="mb-2 rounded-lg bg-blue-50 px-3 py-2"><b>Tap a point</b> on the plot to start.</p>
-                    <p className="text-gray-600">Move the plot with one finger and zoom with two.</p>
+                    <p className="mb-2 rounded-lg bg-blue-50 dark:bg-blue-950 px-3 py-2"><b>Tap a point</b> on the plot to start.</p>
+                    <p className="text-gray-600 dark:text-gray-400">Move the plot with one finger and zoom with two.</p>
                   </>
                 )}
                 {info && (
-                  <p className="mb-2 font-mono text-xs text-gray-600">
+                  <p className="mb-2 font-mono text-xs text-gray-600 dark:text-gray-400">
                     Point: r = {info.r}, θ = {formatThetaPi(info.theta)}, (x, y) = ({info.x.toFixed(2)}, {info.y.toFixed(2)})
                   </p>
                 )}
@@ -225,7 +252,7 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
               <div className="space-y-3">
                 {sliders.map((s) => (
                   <label key={s.label} className="block">
-                    <span className="flex justify-between"><span className="font-medium">{s.label}</span><span className="text-gray-600">{s.value}</span></span>
+                    <span className="flex justify-between"><span className="font-medium">{s.label}</span><span className="text-gray-600 dark:text-gray-400">{s.value}</span></span>
                     <input
                       type="range" min={s.min} max={s.max} step={s.step} value={s.position}
                       onChange={(e) => s.onChange(parseFloat(e.target.value))}
@@ -235,7 +262,11 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
                 ))}
                 <label className="flex min-h-[40px] items-center gap-3">
                   <input type="checkbox" checked={keepHistory} onChange={(e) => onKeepHistory(e.target.checked)} className="h-5 w-5" />
-                  <span><span className="font-medium">Keep History</span><br /><span className="text-xs text-gray-600">Earlier vectors stay when you pick a new point</span></span>
+                  <span><span className="font-medium">Keep History</span><br /><span className="text-xs text-gray-600 dark:text-gray-400">Earlier vectors stay when you pick a new point</span></span>
+                </label>
+                <label className="flex min-h-[40px] items-center gap-3">
+                  <input type="checkbox" checked={night} onChange={(e) => onNight(e.target.checked)} className="h-5 w-5" />
+                  <span><span className="font-medium">Night mode</span><br /><span className="text-xs text-gray-600 dark:text-gray-400">Dark background, easier on the eyes at night</span></span>
                 </label>
                 <div className="flex"><PlainButton onClick={onClear}>Clear all vectors</PlainButton></div>
               </div>
@@ -257,13 +288,13 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
                     <li key={color} className="flex items-center gap-2"><Swatch color={color} /><span>{text}</span></li>
                   ))}
                 </ul>
-                <p className="text-gray-600">
+                <p className="text-gray-600 dark:text-gray-400">
                   A moved vector stays parallel to itself. Splitting it into components at your point and subtracting the
                   red and blue ones gives the covariant derivative.
                 </p>
                 <section>
                   <h2 className="mb-1 font-semibold">Christoffel symbols (Γ)</h2>
-                  <p className="mb-2 text-gray-600">
+                  <p className="mb-2 text-gray-600 dark:text-gray-400">
                     On a polar grid the r and θ directions change from point to point. Γ corrects for that. These are the only ones that
                     aren't 0:
                   </p>
@@ -274,19 +305,19 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
                       [<><Gamma up="θ" down="θr" /> = 1/r</>, 'Going round a circle, the r direction turns towards θ.'],
                     ] as [ReactNode, string][]).map(([symbol, meaning]) => (
                       <li key={meaning} className="flex items-baseline gap-3">
-                        <span className="w-20 shrink-0 font-mono text-[13px]">{symbol}</span><span className="text-gray-600">{meaning}</span>
+                        <span className="w-20 shrink-0 font-mono text-[13px]">{symbol}</span><span className="text-gray-600 dark:text-gray-400">{meaning}</span>
                       </li>
                     ))}
                   </ul>
                 </section>
                 <section>
                   <h2 className="mb-1 font-semibold">Covariant derivatives</h2>
-                  <p className="mb-2 text-gray-600">Each is the plain change ∂ plus a Γ part. For this field:</p>
+                  <p className="mb-2 text-gray-600 dark:text-gray-400">Each is the plain change ∂ plus a Γ part. For this field:</p>
                   <div className="space-y-2 font-mono text-[13px]">
                     {WORKING.map((w) => (
                       <div key={w.along + w.name}>
                         <div>∇<sub>{w.along}</sub> {w.of} = {w.rule}</div>
-                        <div className="pl-5 text-gray-600">= {w.steps}</div>
+                        <div className="pl-5 text-gray-600 dark:text-gray-400">= {w.steps}</div>
                       </div>
                     ))}
                   </div>
@@ -294,14 +325,14 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
               </div>
             )}
           </main>
-          <nav className="flex shrink-0 border-t border-gray-200 pb-[env(safe-area-inset-bottom)]">
+          <nav className="flex shrink-0 border-t border-gray-200 dark:border-gray-700 pb-[env(safe-area-inset-bottom)]">
             {TABS.map(({ id, name, Icon }) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={tab === id}
                 onClick={() => setTab(id)}
-                className={`flex flex-1 touch-manipulation flex-col items-center gap-0.5 py-2 text-xs ${tab === id ? 'font-semibold text-blue-700' : 'text-gray-500'}`}
+                className={`flex flex-1 touch-manipulation flex-col items-center gap-0.5 py-2 text-xs ${tab === id ? 'font-semibold text-blue-700 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400'}`}
               >
                 <Icon className="h-5 w-5" />{name}
               </button>
@@ -310,5 +341,6 @@ export function PhoneApp({ plot, info, derivative, isOuter, maxLength, sliders, 
         </div>
       </div>
     </div>
+    </NightContext.Provider>
   );
 }

@@ -24,3 +24,25 @@
   height: 3px;
   top: -1.5px;
 }
+
+/* The glowing vectors at night: white for r + 1, grey for θ + 1 */
+@keyframes pulseGlowNight {
+  0%, 100% { box-shadow: 0 0 3px 1px rgba(255, 255, 255, 0.35); opacity: 0.95; }
+  50% { box-shadow: 0 0 6px 2px rgba(255, 255, 255, 0.55); opacity: 1; }
+}
+.dark .phone-plot #__glow_dom_vector__ .line,
+.dark .phone-plot #__glow_dom_theta_vector__ .line {
+  animation-name: pulseGlowNight;
+}
+.dark .phone-plot #__glow_dom_vector__ .line {
+  background: white;
+}
+.dark .phone-plot #__glow_dom_vector__ .head {
+  border-left-color: white;
+}
+.dark .phone-plot #__glow_dom_theta_vector__ .line {
+  background: #c3c8d0;
+}
+.dark .phone-plot #__glow_dom_theta_vector__ .head {
+  border-left-color: #c3c8d0;
+}
