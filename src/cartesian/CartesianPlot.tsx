@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import Plotly from 'plotly.js-basic-dist-min';
-import { buildArrow, placeArrow } from '../glowArrow';
+import { FIELD_COLOR, buildArrow, placeArrow } from '../glowArrow';
 import { NIGHT_BACKGROUND, NIGHT_COLORS, paintForNight } from '../phone/night';
 import { TouchPlot, type PlotTouchApi, type ViewChange } from '../phone/TouchPlot';
 import { AXIS_COLORS, USUAL_SCALE, fieldY, stepFrom, type Axis, type Point } from './field';
@@ -67,9 +67,10 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
     const end = gridSize + 1;
     const data: Plotly.Data[] = [];
     for (let at = -end; at <= end; at++) {
-      const line = { type: 'scatter', mode: 'lines', hoverinfo: 'skip' } as const;
-      data.push({ ...line, x: [at, at], y: [-end, end], line: { color: 'rgba(200,100,100,0.4)', width: 2 } });
-      data.push({ ...line, x: [-end, end], y: [at, at], line: { color: 'rgba(100,100,200,0.4)', width: 2 } });
+      // Pale and thin, because the upright lines run under the vectors
+      const line = { type: 'scatter', mode: 'lines', hoverinfo: 'skip', line: { color: 'rgba(150,150,150,0.3)', width: 1 } } as const;
+      data.push({ ...line, x: [at, at], y: [-end, end] });
+      data.push({ ...line, x: [-end, end], y: [at, at] });
     }
     data.push({
       type: 'scatter', mode: 'markers', hoverinfo: 'skip', x: points.map((p) => p.x), y: points.map((p) => p.y),
@@ -90,11 +91,11 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
 
     const arrow = (base: Point, tip: Point, color: string, bold: boolean): Partial<Plotly.Annotations> => ({
       x: tip.x, y: tip.y, ax: base.x, ay: base.y, xref: 'x', yref: 'y', axref: 'x', ayref: 'y', text: '',
-      showarrow: true, arrowhead: 2, arrowsize: bold ? 0.5 : 1, arrowwidth: bold ? 3 : 1.5, arrowcolor: color,
+      showarrow: true, arrowhead: 2, arrowsize: bold ? 0.5 : 1, arrowwidth: bold ? 3 : 1.8, arrowcolor: color,
     });
     const annotations = points
       .filter((p) => !(point && samePoint(p, point)) && !glowing.some(({ base }) => samePoint(p, base)))
-      .map((p) => arrow(p, tipOf(p), 'rgba(50,50,50,0.8)', false));
+      .map((p) => arrow(p, tipOf(p), FIELD_COLOR, false));
     if (point) {
       const atPoint = [{ length: fieldY(point.x, point.y), color: 'blue' }];
       if (moved) {
@@ -116,7 +117,7 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
     }
     annotations.push(label(end, 0, 'x', 9, -9), label(0, end, 'y', -9, 9));
 
-    const axis = { zeroline: true, zerolinecolor: 'black', zerolinewidth: 1, showgrid: false, showticklabels: false };
+    const axis = { zeroline: true, zerolinecolor: '#b4b8bf', zerolinewidth: 1, showgrid: false, showticklabels: false };
     const layout: Partial<Plotly.Layout> = {
       annotations, width, height, showlegend: false, dragmode: false, plot_bgcolor: 'white', paper_bgcolor: 'white',
       margin: { l: 0, r: 0, t: 0, b: 0 }, xaxis: { ...axis, range: [...rangeX] }, yaxis: { ...axis, range: [...rangeY] },
@@ -125,7 +126,7 @@ export function CartesianPlot({ gridSize, scale, point, moved, night, controls, 
       paintForNight([...data, ...annotations]);
       layout.plot_bgcolor = NIGHT_BACKGROUND;
       layout.paper_bgcolor = NIGHT_BACKGROUND;
-      for (const a of [layout.xaxis!, layout.yaxis!]) a.zerolinecolor = '#9ca3af';
+      for (const a of [layout.xaxis!, layout.yaxis!]) a.zerolinecolor = '#4b5563';
     }
     Plotly.react(plot, data, layout, { displayModeBar: false, doubleClick: false });
 

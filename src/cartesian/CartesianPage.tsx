@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageSwitch } from '../PageSwitch';
 import { formatValue } from '../format';
+import { FIELD_COLOR } from '../glowArrow';
 import { PhoneShell, type Tab } from '../phone/PhoneShell';
 import { ColorScale, KeyList, PlainButton, Sliders, Swatch, type KeyRow, type Slider } from '../phone/parts';
 import { CartesianPlot, type ViewControls } from './CartesianPlot';
@@ -69,9 +70,7 @@ const Explanation = ({ point, along }: { point: Point; along: Axis }) => (
 const PlotKey = ({ point, moved, dragging }: { point: Point | null; moved: Axis | null; dragging: Axis | null }) => {
   const glows = (along: Axis) => point !== null && !moved && dragging !== along;
   const rows: KeyRow[] = [
-    [true, '#e9c1c1', <>Upright line: x stays the same</>],
-    [true, '#c1c1e9', <>Level line: y stays the same</>],
-    [true, '#7c7f86', <>The field's vector at each point</>],
+    [true, FIELD_COLOR, <>The field's vector at each point</>],
     [point !== null, 'dot-yellow', <>Your point</>],
     [point !== null, 'blue', <>The vector at your point. All of it is <Vy />, because <Vx /> = 0</>],
     [glows('x'), AXIS_COLORS.x, <>The vector at x + 1: drag it to your point</>],

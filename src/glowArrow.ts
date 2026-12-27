@@ -1,6 +1,9 @@
 // The vectors that can be dragged to the selected point
 export const GLOW_COLORS = { r: '#f07800', theta: '#15a34a' };
 
+// The field's own vectors on the Cartesian page
+export const FIELD_COLOR = '#323232';
+
 type Pixel = { px: number; py: number };
 
 // Fills an overlay element with an arrow. Its shaft and tip are one shape, so they always line up.

@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Equal, Info, Minus, Moon, Plus, RotateCcw, SlidersHorizontal, Sun } from 'lucide-react';
 import { PageSwitch } from '../PageSwitch';
-import { GLOW_COLORS } from '../glowArrow';
+import { FIELD_COLOR, GLOW_COLORS } from '../glowArrow';
 import { NIGHT_COLORS, NightContext } from './night';
 import { ColorScale } from './parts';
 
@@ -14,7 +14,7 @@ const TABS = [
 export type Tab = (typeof TABS)[number]['id'];
 
 const NIGHT_VARIABLES = Object.fromEntries(
-  ['black', 'red', 'blue', 'purple', GLOW_COLORS.r, GLOW_COLORS.theta]
+  ['black', 'red', 'blue', 'purple', FIELD_COLOR, GLOW_COLORS.r, GLOW_COLORS.theta]
     .map((color) => [`--night-${color.replace('#', '')}`, NIGHT_COLORS[color]]),
 ) as CSSProperties;
 const PlotButton = ({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) => (

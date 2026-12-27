@@ -1,5 +1,5 @@
 import { createContext, useEffect, useState } from 'react';
-import { GLOW_COLORS } from '../glowArrow';
+import { FIELD_COLOR, GLOW_COLORS } from '../glowArrow';
 
 export const NIGHT_BACKGROUND = '#111827';
 
@@ -7,6 +7,7 @@ export const NIGHT_BACKGROUND = '#111827';
 export const NIGHT_COLORS: Record<string, string> = {
   'black': 'white',
   'rgba(0,0,0,1)': 'white',
+  [FIELD_COLOR]: '#b6bcc6',
   'rgba(50,50,50,0.8)': 'rgba(156,163,175,0.8)',
   'red': '#f87171',
   'rgba(255,0,0,0.6)': 'rgba(248,113,113,0.7)',
