@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
 
 function linspace(start: number, end: number, num: number): number[] {
@@ -37,10 +37,16 @@ function formatThetaPi(thetaRad: number): string {
   return `${coeff}/${d}`;
 }
 
+// Plotly adds these event methods to the div once the plot is created
+type PlotDiv = HTMLDivElement & {
+  on(event: string, handler: (event: unknown) => void): void;
+  removeAllListeners?(event: string): void;
+};
+
 // (drag-to-copy removed)
 
 export default function App() {
-  const plotRef = useRef<HTMLDivElement | null>(null);
+  const plotRef = useRef<PlotDiv | null>(null);
   const initializedRef = useRef<boolean>(false);
 
   const [scale, setScale] = useState<number>(0.3);
@@ -50,7 +56,6 @@ export default function App() {
   const [panEnabled, setPanEnabled] = useState<boolean>(false);
   const [showLabelsBox, setShowLabelsBox] = useState<boolean>(false);
   const [keepHistory, setKeepHistory] = useState<boolean>(false);
-  const preserveParallel = true; // Always on
   const [preservedCopies, setPreservedCopies] = useState<{
     base: { x: number; y: number };
     purpleEnd: { x: number; y: number };
@@ -112,7 +117,6 @@ export default function App() {
   const suppressGlowRef = useRef<boolean>(false);
   const glowHiddenIdxRef = useRef<number | null>(null);
   const thetaGlowHiddenIdxRef = useRef<number | null>(null);
-  const prevSelectedRef = useRef<number | null>(null);
   const glowSuppressedSelectionIdxRef = useRef<number | null>(null);
   const panWasEnabledDuringDragRef = useRef<boolean>(false);
 
@@ -1063,14 +1067,6 @@ export default function App() {
           setPreservedCopies([]);
         }
         setSelectedIndex(p.pointIndex);
-        // cache original resultant for preserve-parallel drag
-        const grid = gridRef.current;
-        if (grid) {
-          const u0 = grid.U[p.pointIndex];
-          const v0 = grid.V[p.pointIndex];
-          dragRef.current.u0 = u0;
-          dragRef.current.v0 = v0;
-        }
         return;
       }
 
@@ -1192,10 +1188,10 @@ export default function App() {
       const VtPhys = Vtheta * r0;
       const erx = Math.cos(theta0Rad), ery = Math.sin(theta0Rad);
       const etx = -Math.sin(theta0Rad), ety = Math.cos(theta0Rad);
-      dragRef.current.redVec = { dx: Vr * erx, dy: Vr * ery };
-      dragRef.current.blueVec = { dx: VtPhys * etx, dy: VtPhys * ety };
+      const redVec = { dx: Vr * erx, dy: Vr * ery };
+      const blueVec = { dx: VtPhys * etx, dy: VtPhys * ety };
       // Compute black as sum for live overlay
-      dragRef.current.blackVec = { dx: dragRef.current.redVec.dx + dragRef.current.blueVec.dx, dy: dragRef.current.redVec.dy + dragRef.current.blueVec.dy };
+      dragRef.current.blackVec = { dx: redVec.dx + blueVec.dx, dy: redVec.dy + blueVec.dy };
       // Show initial DOM overlay at pick location
       ensureDomDragOverlay();
       const purpleEndX = bx + dragRef.current.blackVec.dx * scale;
@@ -1208,29 +1204,6 @@ export default function App() {
 
     // Fallback DOM-based hover and click detection for component arrows
     const gdEl: any = plotRef.current;
-    const getAnnByIndex = (idx: number): any | null => {
-      const anns = gdEl?._fullLayout?.annotations as any[] | undefined;
-      if (!anns || idx < 0 || idx >= anns.length) return null;
-      return anns[idx];
-    };
-    const findAnnotationIndexFromTarget = (target: EventTarget | null): number => {
-      let el = target as HTMLElement | null;
-      while (el && el !== gdEl) {
-        if (el.tagName === 'g' && el.classList.contains('annotation')) {
-          const idxStr = el.getAttribute('data-index');
-          const idxNum = idxStr ? parseInt(idxStr, 10) : NaN;
-          return Number.isFinite(idxNum) ? idxNum : -1;
-        }
-        el = el.parentElement;
-      }
-      return -1;
-    };
-    const isDraggableComponent = (ann: any | null): ann is any => {
-      if (!ann) return false;
-      const capture = ann.captureevents === true;
-      const color = ann.arrowcolor as string | undefined;
-      return capture && (color === 'red' || color === 'blue');
-    };
     const onGdMouseMove = (ev: MouseEvent) => {
       // Fallback: geometric proximity to component endpoints
       const endpoints = getSelectedComponentEndpoints?.();
@@ -1400,22 +1373,6 @@ export default function App() {
       const toAdd: any[] = [];
       if (purpleIdx === -1) toAdd.push({ type: 'scatter', mode: 'lines+markers', x: [0,0], y: [0,0], line: { color: 'purple', width: 3 }, marker: { size: 4, color: 'purple' }, name: '__drag_purple__', showlegend: false, hoverinfo: 'skip' });
       if (toAdd.length) Plotly.addTraces(gd, toAdd);
-    };
-
-    const updateDragComponentTraces = (baseX: number, baseY: number, purpleEndX: number, purpleEndY: number) => {
-      const gd: any = plotRef.current; if (!gd) return;
-      const traces: any[] = gd.data || [];
-      const purpleIdx = traces.findIndex((t: any) => t.name === '__drag_purple__');
-      if (purpleIdx !== -1) {
-        Plotly.restyle(gd, { x: [[baseX, purpleEndX]], y: [[baseY, purpleEndY]], 'line.color': 'purple', 'marker.color': 'purple' }, [purpleIdx]);
-      }
-    };
-
-    const removeDragComponentTraces = () => {
-      const gd: any = plotRef.current; if (!gd) return;
-      const traces: any[] = gd.data || [];
-      const purpleIdx = traces.findIndex((t: any) => t.name === '__drag_purple__');
-      if (purpleIdx !== -1) Plotly.deleteTraces(gd, [purpleIdx]);
     };
 
     // Ultra-smooth DOM overlay for live drag (avoids Plotly redraws during move)
@@ -2013,7 +1970,6 @@ export default function App() {
         };
         
         // Calculate cyan and magenta components in terms of basis vectors at the dropped location
-        const droppedR = bestIdx !== -1 ? R[bestIdx] : Math.sqrt(tx*tx + ty*ty);
         const droppedThetaRad = bestIdx !== -1 ? Theta[bestIdx] : Math.atan2(ty, tx);
         
         // Basis vectors at dropped location
@@ -2196,8 +2152,6 @@ export default function App() {
       } else {
       ensureGlowStyles();
       ensureGlowOverlay();
-      const x0 = X[selectedIndex];
-      const y0 = Y[selectedIndex];
       const theta0 = Theta[selectedIndex];
       const rSel = R[selectedIndex];
       const rTarget = rSel + 1;
